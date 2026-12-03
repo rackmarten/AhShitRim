@@ -25,6 +25,19 @@ TEST_CASE("a quest starting shows its title, a quest completed mission passed; m
     CHECK(NoticeOf(kHudQuestStarted, kMainQuest, "") == Notice::None);
 }
 
+TEST_CASE("RestyleSkyrimText=0: no title in San Andreas's font, mission passed with Skyrim's own message")
+{
+    CHECK(NoticeUnder(Notice::Title, true) == Notice::Title);
+    CHECK(NoticeUnder(Notice::Passed, true) == Notice::Passed);
+    CHECK(NoticeUnder(Notice::Title, false) == Notice::None);
+    CHECK(NoticeUnder(Notice::Passed, false) == Notice::Passed);
+    CHECK(NoticeUnder(Notice::None, false) == Notice::None);
+    CHECK(SwallowsSkyrims(Notice::Title, true));
+    CHECK(SwallowsSkyrims(Notice::Passed, true));
+    CHECK_FALSE(SwallowsSkyrims(Notice::Passed, false));
+    CHECK_FALSE(SwallowsSkyrims(Notice::None, true));
+}
+
 TEST_CASE("notices come one at a time, a title for as long as it shows")
 {
     Sequence s;

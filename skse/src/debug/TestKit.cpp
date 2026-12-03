@@ -2539,7 +2539,35 @@ namespace AhShitRim::TestKit
                         { "vehicle", text.vehicle }, { "vehicleAlpha", Round(text.vehicleAlpha) }, { "vehiclePhase", text.vehiclePhase },
                         { "help", text.help }, { "helpAlpha", Round(text.helpAlpha) }, { "zones", counts.zones }, { "helps", counts.helps },
                         { "hidden", counts.hidden }, { "lastZone", counts.lastZone }, { "lastHelp", counts.lastHelp },
-                        { "lastHidden", counts.lastHidden }, { "lastRule", counts.lastRule }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
+                        { "lastHidden", counts.lastHidden }, { "lastRule", counts.lastRule }, { "kept", counts.kept }, { "lastKept", counts.lastKept },
+                        { "restyled", SkyrimMessages::Restyled() }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
+                });
+
+            SkseTestKit::AddCommand("asr.restyle", "[on=<bool>]",
+                "[Hud] RestyleSkyrimText: whether Skyrim's subtitles, location names, quest titles and notifications show in San Andreas's "
+                "styles and font (on) or stay Skyrim's (off); on= sets it until the game closes. Answers it and Skyrim's subtitle settings as they are now",
+                [](Call& a_call) -> Json {
+                    if (a_call.Has("on")) {
+                        SkyrimMessages::DebugRestyle(a_call.Flag("on"));
+                    }
+                    auto*       prefs = RE::INIPrefSettingCollection::GetSingleton();
+                    auto* const general = prefs ? prefs->GetSetting("bGeneralSubtitles:Interface") : nullptr;
+                    auto* const dialogue = prefs ? prefs->GetSetting("bDialogueSubtitles:Interface") : nullptr;
+                    return JsonObject{ { "on", SkyrimMessages::Restyled() }, { "generalSubtitles", general && general->GetBool() },
+                        { "dialogueSubtitles", dialogue && dialogue->GetBool() } };
+                });
+
+            SkseTestKit::AddCommand("asr.rename", "<ref> <name...>",
+                "Gives a reference another display name (SetDisplayName, which a save keeps), for text checks: a translated name in the "
+                "activation prompt; answers its name now",
+                [](Call& a_call) -> Json {
+                    auto* ref = SkseTestKit::FindRef(a_call.Text("ref"));
+                    if (!ref) {
+                        throw Error("no such reference");
+                    }
+                    ref->SetDisplayName(RE::BSFixedString(a_call.Text("name").c_str()), true);
+                    const char* name = ref->GetDisplayFullName();
+                    return JsonObject{ { "name", std::string(name ? name : "") } };
                 });
 
             SkseTestKit::AddTask("asr.notify", "<text...>",
@@ -2560,6 +2588,9 @@ namespace AhShitRim::TestKit
                         }
                         if (now.helps != before.helps) {
                             return JsonObject{ { "action", "help" }, { "text", now.lastHelp }, { "rule", now.lastRule } };
+                        }
+                        if (now.kept != before.kept) {
+                            return JsonObject{ { "action", "kept" }, { "text", now.lastKept }, { "rule", now.lastRule } };
                         }
                         if (a_call.Seconds() > 3.0) {
                             return JsonObject{ { "action", "kept" } };
