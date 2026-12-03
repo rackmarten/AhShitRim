@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "../../cpp/wanted.h"
 #include "../../cpp/wasted.h"
 
 using namespace AhShitRim::Wasted;
@@ -20,31 +21,44 @@ namespace
     }
 }
 
-TEST_CASE("the temple of a hold, a city or a small hold's nearest")
+TEST_CASE("the temple of a hold, a city or a small hold's nearest, by their locations' form ids")
 {
-    CHECK(ForPlace("Whiterun Hold")->id == Temple::Kynareth);
-    CHECK(ForPlace("Whiterun")->id == Temple::Kynareth);
-    CHECK(ForPlace("The Rift")->id == Temple::Mara);
-    CHECK(ForPlace("Riften")->id == Temple::Mara);
-    CHECK(ForPlace("Haafingar")->id == Temple::Divines);
-    CHECK(ForPlace("Solitude Sawmill")->id == Temple::Divines);
-    CHECK(ForPlace("Eastmarch")->id == Temple::Talos);
-    CHECK(ForPlace("Windhelm")->id == Temple::Talos);
-    CHECK(ForPlace("The Reach")->id == Temple::Dibella);
-    CHECK(ForPlace("Markarth")->id == Temple::Dibella);
-    CHECK(ForPlace("Falkreath")->id == Temple::Kynareth);
-    CHECK(ForPlace("Hjaalmarch")->id == Temple::Divines);
-    CHECK(ForPlace("The Pale")->id == Temple::Talos);
-    CHECK(ForPlace("Winterhold")->id == Temple::Talos);
+    CHECK(ForLocation(0x00016772)->id == Temple::Kynareth);  // WhiterunHoldLocation
+    CHECK(ForLocation(0x00018A56)->id == Temple::Kynareth);  // WhiterunLocation
+    CHECK(ForLocation(0x0001676C)->id == Temple::Mara);      // RiftHoldLocation
+    CHECK(ForLocation(0x00018A58)->id == Temple::Mara);      // RiftenLocation
+    CHECK(ForLocation(0x00016770)->id == Temple::Divines);   // HaafingarHoldLocation
+    CHECK(ForLocation(0x00018A5A)->id == Temple::Divines);   // SolitudeLocation
+    CHECK(ForLocation(0x0001676A)->id == Temple::Talos);     // EastmarchHoldLocation
+    CHECK(ForLocation(0x00018A57)->id == Temple::Talos);     // WindhelmLocation
+    CHECK(ForLocation(0x00016769)->id == Temple::Dibella);   // ReachHoldLocation
+    CHECK(ForLocation(0x00018A59)->id == Temple::Dibella);   // MarkarthLocation
+    CHECK(ForLocation(0x0001676F)->id == Temple::Kynareth);  // FalkreathHoldLocation
+    CHECK(ForLocation(0x0001676E)->id == Temple::Divines);   // HjaalmarchHoldLocation
+    CHECK(ForLocation(0x0001676D)->id == Temple::Talos);     // PaleHoldLocation
+    CHECK(ForLocation(0x0001676B)->id == Temple::Talos);     // WinterholdHoldLocation
 }
 
-TEST_CASE("a name is matched by whole words and case doesn't matter")
+TEST_CASE("any other location has no temple of its own")
 {
-    CHECK(ForPlace("the reach")->id == Temple::Dibella);
-    CHECK(ForPlace("Breach") == nullptr);
-    CHECK(ForPlace("Driftshade Refuge") == nullptr);  // "Rift" is inside a longer word
-    CHECK(ForPlace("Bleak Falls Barrow") == nullptr);
-    CHECK(ForPlace("") == nullptr);
+    CHECK(ForLocation(0x000130FF) == nullptr);  // TamrielLocation, over every hold
+    CHECK(ForLocation(0) == nullptr);           // the 0 that ends a temple's list
+    CHECK(ForLocation(0x00012345) == nullptr);
+}
+
+TEST_CASE("every hold's location and city go to one temple, and each location to only one")
+{
+    for (const auto& hold : AhShitRim::Wanted::kHolds) {
+        CHECK(ForLocation(hold.location) != nullptr);
+        CHECK(ForLocation(hold.city) == ForLocation(hold.location));
+    }
+    for (const auto& temple : kTemples) {
+        for (const auto location : temple.locations) {
+            if (location) {
+                CHECK(ForLocation(location) == &temple);
+            }
+        }
+    }
 }
 
 TEST_CASE("every temple names the cell to wake in")

@@ -54,6 +54,8 @@ namespace AhShitRim::Wanted
         std::uint32_t    guard;     // a guard to copy when none of the hold's is about (Skyrim.esm NPC_)
         Side             side;      // who holds it when the war starts: whose captain, wizards and soldiers come
         std::uint32_t    barracks;  // the barracks' (or keep's) inside door out: where its teleport leads is where CJ wakes after Busted
+        std::uint32_t    location;  // its hold's location (Skyrim.esm LCTN <Hold>HoldLocation): by form id, as a translated Skyrim names it otherwise
+        std::uint32_t    city;      // its city's location (<City>Location), whose parent is the hold's
     };
 
     // The nine holds. A guard's crime faction says which hold he is from; the guards sent are made from the guard
@@ -62,15 +64,15 @@ namespace AhShitRim::Wanted
     // teleport, read at runtime). Reinforcements also come out of there in its city. Whiterun's crime faction's
     // exterior jail marker put the player under the ground, so the markers are only the fallback.
     inline constexpr std::array<Hold, 9> kHolds = { {
-        { 0x000267EA, "Whiterun", 0x000EA0A2, Side::Imperial, 0x00016707 },     // GuardWhiterunImperialTemplate; Dragonsreach
-        { 0x000267E3, "Eastmarch", 0x00045C31, Side::Sons, 0x000C0E2B },        // GuardWindhelmSons; the Palace of the Kings
-        { 0x0002816B, "the Rift", 0x00045854, Side::Sons, 0x00045A3A },         // GuardRiftenSonsBase; Mistveil Keep's barracks
-        { 0x0002816C, "the Reach", 0x000210CE, Side::Imperial, 0x0007F65E },    // GuardMarkarthImperialDayShift01; Understone Keep
-        { 0x00029DB0, "Haafingar", 0x000853C4, Side::Imperial, 0x000223B2 },    // GuardSolitudeImperialBase; Castle Dour
-        { 0x0002816D, "Hjaalmarch", 0x0002C81B, Side::Imperial, 0x000173C4 },   // GuardHjaalmarchImperial; the Morthal guardhouse
-        { 0x0002816E, "the Pale", 0x0008757D, Side::Sons, 0x00013BE0 },         // GuardDawnstarSonsNoShift; the Dawnstar barracks
-        { 0x0002816F, "Winterhold", 0x00024B63, Side::Sons, 0x0001759B },       // GuardWinterholdSons; the Jarl's longhouse
-        { 0x00028170, "Falkreath", 0x0010107B, Side::Imperial, 0x000EF3A2 },    // GuardFalkreathImperial; the Falkreath barracks
+        { 0x000267EA, "Whiterun", 0x000EA0A2, Side::Imperial, 0x00016707, 0x00016772, 0x00018A56 },     // GuardWhiterunImperialTemplate; Dragonsreach
+        { 0x000267E3, "Eastmarch", 0x00045C31, Side::Sons, 0x000C0E2B, 0x0001676A, 0x00018A57 },        // GuardWindhelmSons; the Palace of the Kings
+        { 0x0002816B, "the Rift", 0x00045854, Side::Sons, 0x00045A3A, 0x0001676C, 0x00018A58 },         // GuardRiftenSonsBase; Mistveil Keep's barracks
+        { 0x0002816C, "the Reach", 0x000210CE, Side::Imperial, 0x0007F65E, 0x00016769, 0x00018A59 },    // GuardMarkarthImperialDayShift01; Understone Keep
+        { 0x00029DB0, "Haafingar", 0x000853C4, Side::Imperial, 0x000223B2, 0x00016770, 0x00018A5A },    // GuardSolitudeImperialBase; Castle Dour
+        { 0x0002816D, "Hjaalmarch", 0x0002C81B, Side::Imperial, 0x000173C4, 0x0001676E, 0x00018A53 },   // GuardHjaalmarchImperial; the Morthal guardhouse
+        { 0x0002816E, "the Pale", 0x0008757D, Side::Sons, 0x00013BE0, 0x0001676D, 0x00018A50 },         // GuardDawnstarSonsNoShift; the Dawnstar barracks
+        { 0x0002816F, "Winterhold", 0x00024B63, Side::Sons, 0x0001759B, 0x0001676B, 0x00018A51 },       // GuardWinterholdSons; the Jarl's longhouse
+        { 0x00028170, "Falkreath", 0x0010107B, Side::Imperial, 0x000EF3A2, 0x0001676F, 0x00018A49 },    // GuardFalkreathImperial; the Falkreath barracks
     } };
 
     // What the help line calls where CJ wakes, by the hold's barracks door.
@@ -95,6 +97,18 @@ namespace AhShitRim::Wanted
     {
         for (const auto& hold : kHolds) {
             if (hold.faction == a_faction) {
+                return &hold;
+            }
+        }
+        return nullptr;
+    }
+
+    // The hold a location (its form id) is, or whose city it is; nullptr for any other. The player's location and the
+    // ones holding it, walked up, reach one of these anywhere in a hold.
+    constexpr const Hold* HoldAtLocation(std::uint32_t a_location)
+    {
+        for (const auto& hold : kHolds) {
+            if (a_location && (hold.location == a_location || hold.city == a_location)) {
                 return &hold;
             }
         }

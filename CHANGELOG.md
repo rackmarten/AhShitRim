@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- In a translated Skyrim, Wasted always woke CJ at Whiterun's Temple of Kynareth, whatever hold he fell in, the guards sent after him could come from another hold than the one he was in, and the player was essential during the Helgen intro (so dying there could take him out of Helgen): the holds, their cities and the intro quest were found by their English names. They're found by Skyrim.esm's form ids now, whatever the game's language.
+
 ## [0.2.1] - 2026-11-22
 
 Fixes from Ustengrav and Windhelm: the crash in Ustengrav Depths, Whirlwind Sprint indoors, the note on Jurgen Windcaller's tomb, the gun that flashed with the homies' shots, and bicycles' lights.
