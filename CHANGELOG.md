@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-03
+
+Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.
+
 ### Added
 
 - `RestyleSkyrimText=0` under `[Hud]` in `AhShitRim.ini` keeps Skyrim's own text in Skyrim's HUD and font while CJ has the player: subtitles, location names, quest started and completed, and the notifications that went to San Andreas's help box. San Andreas's font has no letters for many languages (Turkish ş, ğ, ı came out garbled), so a translated Skyrim reads right with it off. With it off Skyrim's own subtitle settings decide whether there are subtitles at all, the people's lines about CJ's guns are heard without a subtitle, and San Andreas's own texts (Wasted, Busted, mission passed, vehicle names) stay as they are. The activation prompt ("E: Open ...") and the line for quest items taken from a body are still AhShitRim's own, in San Andreas's font; with it off, the letters that font lacks show as the nearest plain letter (ş as s, ğ as g, ı as i), and the accented letters it has (é, ü, ñ) as themselves. The default, `1`, is the San Andreas style as before; the launcher writes the setting into the ini (so players see it) and keeps it, as `deploy-local.ps1` does.
