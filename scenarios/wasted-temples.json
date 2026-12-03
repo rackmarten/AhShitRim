@@ -1,0 +1,37 @@
+// Wasted's temple and the guards' hold by form id (protocol/cpp/wasted.h, wanted.h; docs/DESIGN.md "Which temple"):
+// every hold's and city's location id the tables name is a location in this game (asr.places: its name, read for the
+// log, and the temple and hold it maps to), and the Helgen intro's quest is MQ101 and not running. Then CJ dies in
+// Riften and in Markarth, and wakes at the Temple of Mara and the Temple of Dibella. Screenshots of each wake.
+// scripts/skytest.ps1 run scenarios/wasted-temples.json (scenarios/README.md).
+{
+  "name": "wasted-temples",
+  "steps": [
+    { "label": "to Riverwood", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "CJ has the player", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "every hold and city location is there; the intro is MQ101, not running", "cmd": "asr.places",
+      "expect": ["missing == 0", "introQuest == MQ101", "introRunning == false", "locations.0.hold == Whiterun", "locations.0.name exists", "temple == WhiterunTempleofKynareth"] },
+
+    { "label": "to Riften (the Bee and Barb)", "cmd": "console", "command": "coc RiftenBeeandBarb" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "CJ has the player in Riften", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "the Rift's temple and hold", "cmd": "wait", "until": "temple == RiftenTempleofMara", "for": "asr.places", "timeout": 5 },
+    { "label": "CJ dies", "cmd": "console", "command": "player.damageav health 100000" },
+    { "label": "Wasted runs", "cmd": "wait", "until": "wasted == true", "for": "asr.places", "timeout": 10 },
+    { "label": "he wakes in the Temple of Mara", "cmd": "wait", "until": "cell == RiftenTempleofMara", "for": "asr.places", "timeout": 40 },
+    { "cmd": "wait", "until": "wasted == false", "for": "asr.places", "timeout": 10 },
+    { "cmd": "wait", "seconds": 2 },
+    { "cmd": "screenshot", "name": "woke-riften", "hud": true },
+
+    { "label": "to Markarth (the Silver-Blood Inn)", "cmd": "console", "command": "coc MarkarthSilverBloodInn" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "CJ has the player in Markarth", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "the Reach's temple and hold", "cmd": "wait", "until": "temple == MarkarthTempleofDibella", "for": "asr.places", "timeout": 5 },
+    { "label": "CJ dies", "cmd": "console", "command": "player.damageav health 100000" },
+    { "label": "Wasted runs", "cmd": "wait", "until": "wasted == true", "for": "asr.places", "timeout": 10 },
+    { "label": "he wakes in the Temple of Dibella", "cmd": "wait", "until": "cell == MarkarthTempleofDibella", "for": "asr.places", "timeout": 40 },
+    { "cmd": "wait", "until": "wasted == false", "for": "asr.places", "timeout": 10 },
+    { "cmd": "wait", "seconds": 2 },
+    { "cmd": "screenshot", "name": "woke-markarth", "hud": true }
+  ]
+}

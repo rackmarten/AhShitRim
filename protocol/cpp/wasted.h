@@ -12,9 +12,8 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
-#include <string_view>
+#include <cstdint>
 
 namespace AhShitRim::Wasted
 {
@@ -34,49 +33,33 @@ namespace AhShitRim::Wasted
         Temple                     id;
         const char*                name;
         const char*                cell;    // the interior cell's editor id, for `coc`
-        std::array<const char*, 6> places;  // whole words of the location names (a hold, a city) that belong to it; nullptr ends the list
+        std::array<std::uint32_t, 6> locations;  // the holds' and their cities' locations (Skyrim.esm LCTN) that belong to it; 0 ends the list
     };
 
-    // The small holds (Hjaalmarch, the Pale, Winterhold, Falkreath) go to the nearest of the five.
+    // By form id, not name: a translated Skyrim names them in its own language. The small holds (Hjaalmarch, the Pale,
+    // Winterhold, Falkreath) go to the nearest of the five. Every city's location is in its hold's (PNAM), and so is
+    // anything in the city, so the walk up from the player's location reaches one of these.
     inline constexpr std::array<TempleInfo, 5> kTemples = { {
-        { Temple::Kynareth, "Temple of Kynareth", "WhiterunTempleofKynareth", { "Whiterun", "Falkreath", nullptr, nullptr, nullptr, nullptr } },
-        { Temple::Mara, "Temple of Mara", "RiftenTempleofMara", { "Rift", "Riften", nullptr, nullptr, nullptr, nullptr } },
-        { Temple::Divines, "Temple of the Divines", "SolitudeTempleoftheDivines", { "Haafingar", "Solitude", "Hjaalmarch", "Morthal", nullptr, nullptr } },
-        { Temple::Talos, "Temple of Talos", "WindhelmTempleofTalos", { "Eastmarch", "Windhelm", "Pale", "Dawnstar", "Winterhold", nullptr } },
-        { Temple::Dibella, "Temple of Dibella", "MarkarthTempleofDibella", { "Reach", "Markarth", nullptr, nullptr, nullptr, nullptr } },
+        // WhiterunHoldLocation, WhiterunLocation, FalkreathHoldLocation, FalkreathLocation
+        { Temple::Kynareth, "Temple of Kynareth", "WhiterunTempleofKynareth", { 0x00016772, 0x00018A56, 0x0001676F, 0x00018A49, 0, 0 } },
+        // RiftHoldLocation, RiftenLocation
+        { Temple::Mara, "Temple of Mara", "RiftenTempleofMara", { 0x0001676C, 0x00018A58, 0, 0, 0, 0 } },
+        // HaafingarHoldLocation, SolitudeLocation, HjaalmarchHoldLocation, MorthalLocation
+        { Temple::Divines, "Temple of the Divines", "SolitudeTempleoftheDivines", { 0x00016770, 0x00018A5A, 0x0001676E, 0x00018A53, 0, 0 } },
+        // EastmarchHoldLocation, WindhelmLocation, PaleHoldLocation, DawnstarLocation, WinterholdHoldLocation, WinterholdLocation
+        { Temple::Talos, "Temple of Talos", "WindhelmTempleofTalos", { 0x0001676A, 0x00018A57, 0x0001676D, 0x00018A50, 0x0001676B, 0x00018A51 } },
+        // ReachHoldLocation, MarkarthLocation
+        { Temple::Dibella, "Temple of Dibella", "MarkarthTempleofDibella", { 0x00016769, 0x00018A59, 0, 0, 0, 0 } },
     } };
 
     inline const TempleInfo& Info(Temple a_temple) { return kTemples[static_cast<std::size_t>(a_temple)]; }
 
-    namespace detail
-    {
-        inline bool IsLetter(char a_c) { return std::isalpha(static_cast<unsigned char>(a_c)) != 0; }
-
-        // a_word as a whole word of a_text, ignoring case ("Rift" is in "The Rift", not in "Riften").
-        inline bool HasWord(std::string_view a_text, std::string_view a_word)
-        {
-            for (std::size_t at = 0; at + a_word.size() <= a_text.size(); at++) {
-                if ((at > 0 && IsLetter(a_text[at - 1])) || (at + a_word.size() < a_text.size() && IsLetter(a_text[at + a_word.size()]))) {
-                    continue;
-                }
-                bool same = true;
-                for (std::size_t i = 0; i < a_word.size() && same; i++) {
-                    same = std::tolower(static_cast<unsigned char>(a_text[at + i])) == std::tolower(static_cast<unsigned char>(a_word[i]));
-                }
-                if (same) {
-                    return true;
-                }
-            }
-            return false;
-        }
-    }
-
-    // The temple a location name points to ("Whiterun Hold", "The Rift", "Solitude"), or nullptr.
-    inline const TempleInfo* ForPlace(std::string_view a_name)
+    // The temple of a location (its form id: a hold's or a city's), or nullptr.
+    constexpr const TempleInfo* ForLocation(std::uint32_t a_location)
     {
         for (const auto& temple : kTemples) {
-            for (const char* place : temple.places) {
-                if (place && detail::HasWord(a_name, place)) {
+            for (const auto location : temple.locations) {
+                if (location && location == a_location) {
                     return &temple;
                 }
             }

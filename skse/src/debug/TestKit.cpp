@@ -30,9 +30,11 @@
 #include "passengers.h"
 #include "pose.h"
 #include "player/Riders.h"
+#include "player/Vitals.h"
 #include "vehicle_hits.h"
 #include "vehicle_kinds.h"
 #include "wanted.h"
+#include "wasted.h"
 #include "weapons.h"
 
 // The Grove Street crew's command builds once the crew is in (player/Homies.h, protocol v39); before, asr.crew isn't
@@ -3414,6 +3416,49 @@ namespace AhShitRim::TestKit
                         }
                         return JsonObject{ { "count", killed->size() }, { "killed", *killed } };
                     };
+                });
+
+            // The form ids Wasted's temples and the guards' holds go by (protocol/cpp/wasted.h, wanted.h), as this game has
+            // them: each location's name and editor id, the player's location chain, the temple now, and MQ101.
+            SkseTestKit::AddCommand("asr.places", "",
+                "Every hold's and city's location Wasted and the wanted level go by: its form id, whether it's a location here, its name, the "
+                "temple and hold it maps to; the player's location chain, the temple Wasted would use now, and the Helgen intro quest",
+                [](Call&) -> Json {
+                    const auto describe = [](std::uint32_t a_id) -> JsonObject {
+                        auto*       location = RE::TESForm::LookupByID<RE::BGSLocation>(a_id);
+                        const auto* temple = Wasted::ForLocation(a_id);
+                        const auto* hold = Wanted::HoldAtLocation(a_id);
+                        return JsonObject{ { "id", std::format("{:08X}", a_id) }, { "found", location != nullptr },
+                            { "name", std::string(location && location->GetName() ? location->GetName() : "") },
+                            { "parent", location && location->parentLoc ? Json(std::format("{:08X}", location->parentLoc->GetFormID())) : Json(nullptr) },
+                            { "temple", std::string(temple ? temple->cell : "") }, { "hold", std::string(hold ? hold->name : "") } };
+                    };
+                    JsonArray holds;
+                    std::size_t missing = 0;
+                    for (const auto& hold : Wanted::kHolds) {
+                        for (const auto id : { hold.location, hold.city }) {
+                            auto entry = describe(id);
+                            missing += RE::TESForm::LookupByID<RE::BGSLocation>(id) ? 0 : 1;
+                            holds.push_back(std::move(entry));
+                        }
+                    }
+                    for (const auto& temple : Wasted::kTemples) {
+                        for (const auto id : temple.locations) {
+                            missing += id && !RE::TESForm::LookupByID<RE::BGSLocation>(id) ? 1 : 0;
+                        }
+                    }
+                    JsonArray chain;
+                    auto*     player = RE::PlayerCharacter::GetSingleton();
+                    for (auto* location = player ? player->GetCurrentLocation() : nullptr; location; location = location->parentLoc) {
+                        chain.push_back(describe(location->GetFormID()));
+                    }
+                    auto*       intro = RE::TESForm::LookupByID<RE::TESQuest>(0x0003372B);
+                    auto*       cell = player ? player->GetParentCell() : nullptr;
+                    return JsonObject{ { "locations", Json(std::move(holds)) }, { "missing", missing }, { "chain", Json(std::move(chain)) },
+                        { "temple", std::string(Vitals::DebugTempleCell()) }, { "cell", std::string(cell && cell->GetFormEditorID() ? cell->GetFormEditorID() : "") },
+                        { "introQuest", std::string(intro && intro->GetFormEditorID() ? intro->GetFormEditorID() : "") },
+                        { "introName", std::string(intro && intro->GetName() ? intro->GetName() : "") }, { "introRunning", Vitals::DebugUnbound() },
+                        { "wasted", Vitals::IsWasted() } };
                 });
 
             SkseTestKit::AddCommand("asr.judge", "<ref>", "What a kill of an actor by CJ would do, as Respawns judges it (nobody killed)", [](Call& a_call) -> Json {
