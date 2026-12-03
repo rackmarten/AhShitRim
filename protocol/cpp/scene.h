@@ -61,6 +61,74 @@ namespace AhShitRim::Scene
         }
     }
 
+    // A crafting station (a forge, a smelter, a tanning rack, a grindstone, a workbench, the arcane enchanter, an alchemy
+    // lab, a cooking pot) is left through its menu's own exit (Tab), which stands the player up. Seated at one with no
+    // crafting menu open (the menu gone without its exit, or never come), the player sits on with nothing on screen to
+    // leave by, Skyrim's crafting camera on the table and CJ held at the station: a player reported being stuck there. So
+    // the player is made to get up (Skyrim's own get-up, then, if that doesn't take, its instant one) once it has sat there
+    // without the menu for kSeated seconds (the menu comes within a second of sitting down, and its exit stands the player
+    // up within one), or after kGettingOn seconds getting on without sitting down (a short walk to the station first).
+    // The crafting menu (it doesn't pause the game) starts both counts over every frame it's open.
+    inline constexpr std::uint8_t kSitIsSitting = 3;
+
+    class CraftingWatch
+    {
+    public:
+        static constexpr float kSeated = 3.0f;
+        static constexpr float kGettingOn = 8.0f;
+        static constexpr float kRetry = 3.0f;  // still there: the instant get-up, this often
+        static constexpr int   kTries = 3;     // then left alone (logged) until the player is off the station
+
+        enum class Step
+        {
+            None,
+            GetUp,  // Skyrim's own get-up, as its exit does
+            Force,  // still there: out at once
+        };
+
+        // A frame of a_delta seconds: the player's sit state, whether the furniture it uses is a crafting station, and
+        // whether Skyrim's crafting menu is open.
+        Step Tick(float a_delta, std::uint8_t a_sitState, bool a_station, bool a_menu)
+        {
+            if (!a_station || a_menu || a_sitState == kSitNormal || a_sitState > kSitWantToStand) {
+                *this = {};
+                return Step::None;
+            }
+            _time += a_delta;
+            if (a_sitState >= kSitIsSitting) {
+                _seated += a_delta;
+            } else {
+                _gettingOn += a_delta;
+            }
+            if (_tries == 0) {
+                if (_seated < kSeated && _gettingOn < kGettingOn) {
+                    return Step::None;
+                }
+                _tries = 1;
+                _retry = 0.0f;
+                return Step::GetUp;
+            }
+            _retry += a_delta;
+            if (_retry < kRetry || _tries >= kTries) {
+                return Step::None;
+            }
+            _retry = 0.0f;
+            _tries++;
+            return Step::Force;
+        }
+
+        // Seconds on the station without its menu, and how many times the player was made to get up.
+        float Seconds() const { return _time; }
+        int   Tries() const { return _tries; }
+
+    private:
+        float _time = 0.0f;       // on the station, no menu
+        float _seated = 0.0f;     // of which sitting (or standing up)
+        float _gettingOn = 0.0f;  // of which getting on, not yet sat
+        float _retry = 0.0f;
+        int   _tries = 0;
+    };
+
     // Puts what Skyrim does with its player into the input: in a scene, where CJ follows it (a_offset
     // is the player's feet relative to the anchor, a_heading its heading); otherwise nothing.
     inline void Follow(Protocol::InputState& a_input, Control a_control, const float (&a_offset)[3], float a_heading)

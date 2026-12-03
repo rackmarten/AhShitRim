@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A test kit check for crafting stations as CJ (`scenarios/crafting.json`): a forge, a grindstone, a workbench, a tanning rack, the arcane enchanter, an alchemy lab, a cooking spit and a chair, each used and left, then CJ walks off; a wood chopping block, which has no menu, left alone while CJ chops; and the player left at the enchanter with no menu gets up on its own. `asr.station` puts Skyrim's player at the nearest station of a kind, `asr.use` uses it, `asr.sit` says how the player sits and which menus are open, `asr.benches` lists every furniture with a workbench type, and `asr.answer` answers a message box. While a menu has the input, `asr.key` now gives a key the user event of the first input context that maps it, so Tab leaves a crafting menu as it does from the keyboard.
+
 ### Fixed
 
+- As CJ, the player could end up at a crafting station (GitHub issue 136: Whiterun's arcane enchanter) with Skyrim's crafting camera on the table, San Andreas's HUD up, no menu and no way to leave. Sitting at a crafting station with no crafting menu for 3 seconds now makes the player get up, and CJ walks away; the log says when it happens.
 - In a translated Skyrim, Wasted always woke CJ at Whiterun's Temple of Kynareth, whatever hold he fell in, the guards sent after him could come from another hold than the one he was in, and the player was essential during the Helgen intro (so dying there could take him out of Helgen): the holds, their cities and the intro quest were found by their English names. They're found by Skyrim.esm's form ids now, whatever the game's language.
 
 ## [0.2.1] - 2026-11-22
