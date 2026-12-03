@@ -16,6 +16,10 @@ namespace AhShitRim::SkyrimMessages
     bool Restyled();
     void DebugRestyle(bool a_on);  // the test kit (asr.restyle): sets it until the game closes
 
+    // Text AhShitRim draws in San Andreas's fonts with Skyrim's words in it (the activation prompt, the quest items
+    // taken): off, the letters those fonts lack become the nearest ASCII (protocol/cpp/sa_letters.h); on, as it is.
+    std::string ForSaFont(std::string a_text);
+
     // From the HUD menu's message hook (any thread): true when Skyrim's HUD doesn't get it. Only while
     // a_cjHasPlayer; otherwise every message is Skyrim's.
     bool OnHudMessage(const RE::HUDData& a_data, bool a_cjHasPlayer);

@@ -269,8 +269,8 @@ $ini = Join-Path $realPlugins 'AhShitRim.ini'
 # F11 screenshots go to Screenshots next to this script.
 $shots = Join-Path $Root 'Screenshots'
 $ansi = [Text.Encoding]::Default
-# The player's own settings stay: the key layout, whether misc quests are odd jobs (on unless set to 0), and [Hud] Compass
-# and RestyleSkyrimText.
+# The player's own settings stay: the key layout, whether misc quests are odd jobs (on unless set to 0), [Hud] Compass, and
+# [Hud] RestyleSkyrimText (written as 1 unless set, so players see it).
 $oldLines = if (Test-Path $ini) { [IO.File]::ReadAllLines($ini, $ansi) } else { @() }
 $layout = $oldLines | Where-Object { $_ -match '^\s*KeyLayout\s*=' } | Select-Object -First 1
 $misc = $oldLines | Where-Object { $_ -match '^\s*MiscPassed\s*=' } | Select-Object -First 1
@@ -284,9 +284,10 @@ if ($layout -or $lookReset) { $iniLines.Add('[Input]') }
 if ($layout) { $iniLines.Add($layout.Trim()) }
 if ($lookReset) { $iniLines.Add($lookReset.Trim()) }
 $iniLines.AddRange([string[]] @('[Missions]', $(if ($misc) { $misc.Trim() } else { 'MiscPassed=1' })))
-if ($compass -or $restyle) { $iniLines.Add('[Hud]') }
+$iniLines.Add('[Hud]')
 if ($compass) { $iniLines.Add($compass.Trim()) }
-if ($restyle) { $iniLines.Add($restyle.Trim()) }
+$iniLines.Add('; 1: Skyrim''s subtitles, location names, quest titles and notifications in San Andreas''s style and font while CJ has the player; 0: Skyrim''s own HUD and font, by Skyrim''s own subtitle settings')
+$iniLines.Add($(if ($restyle) { $restyle.Trim() } else { 'RestyleSkyrimText=1' }))
 $iniLines = $iniLines.ToArray()
 if (-not (Test-Path $ini) -or ([IO.File]::ReadAllLines($ini, $ansi) -join "`n") -ne ($iniLines -join "`n")) {
     New-Item -ItemType Directory -Force $realPlugins | Out-Null

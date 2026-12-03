@@ -2555,6 +2555,19 @@ namespace AhShitRim::TestKit
                         { "dialogueSubtitles", dialogue && dialogue->GetBool() } };
                 });
 
+            SkseTestKit::AddCommand("asr.rename", "<ref> <name...>",
+                "Gives a reference another display name (SetDisplayName, which a save keeps), for text checks: a translated name in the "
+                "activation prompt; answers its name now",
+                [](Call& a_call) -> Json {
+                    auto* ref = SkseTestKit::FindRef(a_call.Text("ref"));
+                    if (!ref) {
+                        throw Error("no such reference");
+                    }
+                    ref->SetDisplayName(RE::BSFixedString(a_call.Text("name").c_str()), true);
+                    const char* name = ref->GetDisplayFullName();
+                    return JsonObject{ { "name", std::string(name ? name : "") } };
+                });
+
             SkseTestKit::AddTask("asr.notify", "<text...>",
                 "Shows a Skyrim notification (Debug.Notification's way: SendHUDMessage::ShowHUDMessage, through Skyrim's HUD) and answers with what became of it: "
                 "hidden, help (San Andreas's help box) or kept (Skyrim's, when nothing took it within 3 s), and the rule it went by",

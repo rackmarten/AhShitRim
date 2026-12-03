@@ -3,6 +3,7 @@
 #include "Ini.h"
 #include "hud/SaHud.h"
 #include "hud_messages.h"
+#include "sa_letters.h"
 
 #include <atomic>
 
@@ -81,6 +82,8 @@ namespace AhShitRim::SkyrimMessages
     }
 
     bool Restyled() { return restyled; }
+
+    std::string ForSaFont(std::string a_text) { return restyled ? std::move(a_text) : SaLetters::ForSaFont(a_text); }
 
     void DebugRestyle(bool a_on)
     {

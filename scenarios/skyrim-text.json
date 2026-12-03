@@ -5,9 +5,10 @@
 // San Andreas's style (and Skyrim's isn't), the quest's title is San Andreas's mission title, the notification goes to
 // San Andreas's help box. Off: no zone name drawn, Skyrim's subtitle settings stay the player's, Skyrim's own subtitle
 // and quest messages show, the notification is kept as Skyrim's, a quest completed shows San Andreas's "mission
-// passed!" and then Skyrim's own message, and walking back into Riverwood gives Skyrim's own banner. Screenshots with
-// the HUD at each moment, to be looked at. Like hud-texts.json's walk, the last part needs a new character (a fresh
-// session): Skyrim names Riverwood on the way back only once. scripts/skytest.ps1 run scenarios/skyrim-text.json.
+// passed!" and then Skyrim's own message, a Turkish name in the activation prompt comes in letters San Andreas's font
+// has, and walking back into Riverwood gives Skyrim's own banner. Screenshots with the HUD at each moment, to be looked
+// at. Like hud-texts.json's walk, the last part needs a new character (a fresh session): Skyrim names Riverwood on the
+// way back only once. scripts/skytest.ps1 run scenarios/skyrim-text.json.
 {
   "name": "skyrim-text",
   "steps": [
@@ -66,6 +67,12 @@
       "expect": ["action == kept", "rule == RestyleSkyrimText=0"] },
     { "cmd": "wait", "seconds": 0.5 },
     { "cmd": "screenshot", "name": "off-notify", "hud": true },
+    { "label": "Faendal gets a Turkish name", "cmd": "asr.rename", "ref": "0x0001348C", "name": "Şahin Ağaoğlu" },
+    { "label": "next to CJ", "cmd": "console", "ref": "0x0001348C", "command": "moveto player" },
+    { "label": "his prompt in letters San Andreas's font has", "cmd": "wait", "until": "prompt contains Sahin Agaoglu", "for": "asr.activation",
+      "timeout": 4 },
+    { "cmd": "screenshot", "name": "off-prompt", "hud": true },
+    { "label": "his own name back", "cmd": "asr.rename", "ref": "0x0001348C", "name": "Faendal" },
     { "label": "CJ sprints west out of Riverwood", "cmd": "asr.walk", "points": "16100,-47050; 13500,-47200", "gait": "sprint", "stuck": 8 },
     { "label": "and back until Skyrim names where he is", "cmd": "asr.walk", "points": "16100,-47050; 18500,-46500; 19500,-46000", "gait": "sprint",
       "stuck": 8, "untilZone": true },
