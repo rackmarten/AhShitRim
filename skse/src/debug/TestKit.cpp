@@ -3050,10 +3050,11 @@ namespace AhShitRim::TestKit
                     return JsonObject{ { "at", Spot(at) }, { "heading", Round(heading) } };
                 });
 
-            SkseTestKit::AddCommand("asr.station", "<kind> [radius] [meters=] [bearing=]",
+            SkseTestKit::AddCommand("asr.station", "<kind> [radius] [meters=] [bearing=] [base=]",
                 "The nearest loaded crafting station of a kind within radius (6000) of the player: enchanting, alchemy, forge, smelter, tanning, "
-                "grindstone, workbench, cooking, or chair (a seat that isn't one); Skyrim's player (asr.cj on=false first) put meters (1) from it "
-                "(from where it stands, or at bearing: degrees from north, clockwise), facing it, for asr.use",
+                "grindstone, workbench, cooking, chair (a seat that isn't one), or name:<text> (a furniture whose name has it); Skyrim's player (asr.cj on=false first) put meters (1) from it "
+                "(from where it stands, or at bearing: degrees from north, clockwise), facing it, for asr.use; base=<form id, hex>: the nearest "
+                "furniture of that base instead (kind is then only a label)",
                 [](Call& a_call) -> Json {
                     if (PlayerSync::DebugOwned()) {
                         throw Error("San Andreas has the player: asr.cj on=false first");
@@ -3066,12 +3067,15 @@ namespace AhShitRim::TestKit
                     if (!player || !tes) {
                         throw Error("no player yet");
                     }
+                    // base=<form id>: the nearest of that furniture instead (one placed with the console's placeatme).
+                    const RE::FormID   base_ = a_call.Has("base") ? static_cast<RE::FormID>(std::stoul(a_call.Text("base"), nullptr, 16)) : 0;
                     RE::TESObjectREFR* best = nullptr;
                     float              bestDistance = radius;
                     tes->ForEachReferenceInRange(player, radius, [&](RE::TESObjectREFR* a_ref) {
                         auto* base = a_ref && !a_ref->IsDisabled() && !a_ref->IsDeleted() && a_ref->Is3DLoaded() ? a_ref->GetBaseObject() : nullptr;
                         auto* furniture = base ? base->As<RE::TESFurniture>() : nullptr;
-                        if (furniture && StationKind(furniture) == kind) {
+                        const bool named = kind.starts_with("name:") && furniture && std::string_view(furniture->GetName()).find(kind.substr(5)) != std::string_view::npos;
+                        if (furniture && (base_ ? furniture->GetFormID() == base_ : named || StationKind(furniture) == kind)) {
                             if (const float d = a_ref->GetPosition().GetDistance(player->GetPosition()); d < bestDistance) {
                                 best = a_ref;
                                 bestDistance = d;
@@ -3097,7 +3101,7 @@ namespace AhShitRim::TestKit
                     const float heading = std::atan2(way.x, way.y);
                     player->SetPosition(at, true);
                     player->SetHeading(heading);
-                    return JsonObject{ { "ref", SkseTestKit::FormId(best->GetFormID()) }, { "name", best->GetName() }, { "kind", kind },
+                    return JsonObject{ { "ref", SkseTestKit::FormId(best->GetFormID()) }, { "name", best->GetName() }, { "kind", StationKind(best->GetBaseObject()->As<RE::TESFurniture>()) },
                         { "distance", Round(bestDistance, 1.0) }, { "at", Spot(at) }, { "heading", Round(heading) } };
                 });
 
@@ -3117,6 +3121,31 @@ namespace AhShitRim::TestKit
                     }
                     station->ActivateRef(player, 0, nullptr, 1, false);
                     return JsonObject{ { "ref", SkseTestKit::FormId(station->GetFormID()) }, { "name", station->GetName() } };
+                });
+
+            SkseTestKit::AddCommand("asr.benches", "",
+                "Every loaded furniture form with a workbench type: its form id, name, bench type (1 create object, 2 grindstone, 3 enchanting, "
+                "4 enchanting experiment, 5 alchemy, 6 alchemy experiment, 7 workbench) and its keywords",
+                [](Call&) -> Json {
+                    auto*     data = RE::TESDataHandler::GetSingleton();
+                    JsonArray out;
+                    if (data) {
+                        for (auto* furniture : data->GetFormArray<RE::TESFurniture>()) {
+                            const auto type = furniture ? static_cast<int>(furniture->workBenchData.benchType.get()) : 0;
+                            if (type == 0) {
+                                continue;
+                            }
+                            JsonArray keywords;
+                            for (std::uint32_t i = 0; i < furniture->numKeywords; ++i) {
+                                if (auto* keyword = furniture->keywords[i]) {
+                                    keywords.push_back(Json(std::string(keyword->GetFormEditorID())));
+                                }
+                            }
+                            out.push_back(JsonObject{ { "id", SkseTestKit::FormId(furniture->GetFormID()) }, { "name", furniture->GetName() },
+                                { "bench", type }, { "keywords", Json(std::move(keywords)) } });
+                        }
+                    }
+                    return JsonObject{ { "count", static_cast<double>(out.size()) }, { "benches", Json(std::move(out)) } };
                 });
 
             SkseTestKit::AddCommand("asr.answer", "[button]",

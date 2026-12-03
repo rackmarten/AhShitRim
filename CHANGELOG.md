@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- A test kit check for crafting stations as CJ (`scenarios/crafting.json`): a forge, a grindstone, a workbench, a tanning rack, the arcane enchanter, an alchemy lab, a cooking spit and a chair, each used and left, then CJ walks off; and the player left at the enchanter with no menu gets up on its own. `asr.station` puts Skyrim's player at the nearest station of a kind, `asr.use` uses it, `asr.sit` says how the player sits and which menus are open, and `asr.answer` answers a message box. While a menu has the input, `asr.key` now gives a key the user event of the first input context that maps it, so Tab leaves a crafting menu as it does from the keyboard.
+- A test kit check for crafting stations as CJ (`scenarios/crafting.json`): a forge, a grindstone, a workbench, a tanning rack, the arcane enchanter, an alchemy lab, a cooking spit and a chair, each used and left, then CJ walks off; a wood chopping block, which has no menu, left alone while CJ chops; and the player left at the enchanter with no menu gets up on its own. `asr.station` puts Skyrim's player at the nearest station of a kind, `asr.use` uses it, `asr.sit` says how the player sits and which menus are open, `asr.benches` lists every furniture with a workbench type, and `asr.answer` answers a message box. While a menu has the input, `asr.key` now gives a key the user event of the first input context that maps it, so Tab leaves a crafting menu as it does from the keyboard.
 
 ### Fixed
 
