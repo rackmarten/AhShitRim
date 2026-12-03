@@ -6,7 +6,6 @@
 #include "player/Vitals.h"
 #include "knock.h"
 #include "health.h"
-#include "wasted.h"
 #include "vehicle_hits.h"
 #include "vehicle_kinds.h"
 #include "wanted.h"
@@ -19,7 +18,6 @@
 #include <mutex>
 #include <limits>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -199,19 +197,13 @@ namespace AhShitRim::Police
 
         double NowSeconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
-        // The hold the player stands in: its location, or one that holds it, named after it. nullptr out of every hold.
+        // The hold the player stands in: its location, or one that holds it, is the hold's or its city's (by form id: a
+        // translated Skyrim names them in its own language). nullptr out of every hold.
         const Wanted::Hold* HoldHere(RE::PlayerCharacter* a_player)
         {
             for (auto* location = a_player ? a_player->GetCurrentLocation() : nullptr; location; location = location->parentLoc) {
-                const char* name = location->GetName();
-                for (const auto& hold : Wanted::kHolds) {
-                    std::string_view word = hold.name;
-                    if (word.starts_with("the ")) {
-                        word.remove_prefix(4);
-                    }
-                    if (name && Wasted::detail::HasWord(name, word)) {
-                        return &hold;
-                    }
+                if (const auto* hold = Wanted::HoldAtLocation(location->GetFormID())) {
+                    return hold;
                 }
             }
             return nullptr;
