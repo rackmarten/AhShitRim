@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     AhShitRim
-    VERSION 0.2.1
+    VERSION 0.2.2
     LANGUAGES CXX
 )
 
