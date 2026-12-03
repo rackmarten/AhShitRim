@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A test kit check for crafting stations as CJ (`scenarios/crafting.json`): a forge, a grindstone, a workbench, a tanning rack, the arcane enchanter, an alchemy lab, a cooking spit and a chair, each used and left, then CJ walks off; and the player left at the enchanter with no menu gets up on its own. `asr.station` puts Skyrim's player at the nearest station of a kind, `asr.use` uses it, `asr.sit` says how the player sits and which menus are open, and `asr.answer` answers a message box. While a menu has the input, `asr.key` now gives a key the user event of the first input context that maps it, so Tab leaves a crafting menu as it does from the keyboard.
+
+### Fixed
+
+- As CJ, the player could end up at a crafting station (GitHub issue 136: Whiterun's arcane enchanter) with Skyrim's crafting camera on the table, San Andreas's HUD up, no menu and no way to leave. Sitting at a crafting station with no crafting menu for 3 seconds now makes the player get up, and CJ walks away; the log says when it happens.
+
 ## [0.2.1] - 2026-11-22
 
 Fixes from Ustengrav and Windhelm: the crash in Ustengrav Depths, Whirlwind Sprint indoors, the note on Jurgen Windcaller's tomb, the gun that flashed with the homies' shots, and bicycles' lights.
