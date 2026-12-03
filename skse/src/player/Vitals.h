@@ -37,6 +37,11 @@ namespace AhShitRim::Vitals
     // Wasted is running: the player can't act.
     bool IsWasted();
 
+    // The test kit (asr.places): the temple Wasted would take the player to now (its cell's editor id), and whether
+    // Unbound counts as running.
+    const char* DebugTempleCell();
+    bool        DebugUnbound();
+
     // CJ caught in his own blast, fire or gas (v15, Projectiles): a_damage San Andreas health points off his
     // armour first, then Skyrim's health, as San Andreas's own damage goes. Not while Wasted runs.
     void Hurt(RE::PlayerCharacter* a_player, float a_damage);

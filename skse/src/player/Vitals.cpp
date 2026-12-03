@@ -559,6 +559,9 @@ namespace AhShitRim::Vitals
 
     bool IsWasted() { return state.sequence.Running() && state.sequence.GetPhase() != Wasted::Phase::Waking; }
 
+    const char* DebugTempleCell() { return state.temple ? state.temple->cell : ""; }
+    bool        DebugUnbound() { return UnboundRunning(1.0f); }
+
     bool IsDown() { return state.sequence.Running() && state.frame.down; }
 
     bool HasDeathCamera() { return state.sequence.Running() && state.frame.camera; }
