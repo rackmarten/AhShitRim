@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 using namespace AhShitRim;
 
@@ -21,6 +22,73 @@ TEST_CASE("CJ moves the player unless Skyrim takes it: a scene, a seat or a bed"
     CHECK(Classify({ 7, true, false }) == Control::Scripted);  // in bed
     CHECK(Classify({ 0, false, false }) == Control::Scripted);  // DisablePlayerControls
     CHECK(Classify({ 0, true, true }) == Control::Scripted);    // SetPlayerAIDriven: a package walks the player
+}
+
+namespace
+{
+    // Runs the watch for a_seconds at 60 fps; the steps it gave, in order.
+    std::vector<Scene::CraftingWatch::Step> Run(Scene::CraftingWatch& a_watch, float a_seconds, std::uint8_t a_sit, bool a_station, bool a_menu)
+    {
+        std::vector<Scene::CraftingWatch::Step> steps;
+        for (int i = 0; i < static_cast<int>(a_seconds * 60.0f + 0.5f); i++) {
+            if (const auto step = a_watch.Tick(1.0f / 60.0f, a_sit, a_station, a_menu); step != Scene::CraftingWatch::Step::None) {
+                steps.push_back(step);
+            }
+        }
+        return steps;
+    }
+}
+
+TEST_CASE("a crafting station with its menu, or a chair, is left alone however long the player sits")
+{
+    using Watch = Scene::CraftingWatch;
+    Watch watch;
+    CHECK(Run(watch, 0.4f, 1, true, false).empty());   // getting on
+    CHECK(Run(watch, 0.6f, 3, true, false).empty());   // sat down, the menu on its way
+    CHECK(Run(watch, 120.0f, 3, true, true).empty());  // crafting
+    CHECK(Run(watch, 0.8f, 4, true, false).empty());   // its exit: standing up
+    CHECK(Run(watch, 1.0f, 0, false, false).empty());  // off it
+    CHECK(Run(watch, 600.0f, 3, false, false).empty());  // a chair or a bench: the movement keys stand it up
+    CHECK(Run(watch, 600.0f, 7, true, false).empty());   // a bed's states aren't a station's
+}
+
+TEST_CASE("seated at a crafting station with no menu, the player is made to get up, then forced out, a few times at most")
+{
+    using Watch = Scene::CraftingWatch;
+    using Step = Watch::Step;
+    Watch watch;
+    // The menu opened, then went without its exit: the player still sits there.
+    CHECK(Run(watch, 5.0f, 3, true, true).empty());
+    CHECK(Run(watch, Watch::kSeated - 0.1f, 3, true, false).empty());
+    CHECK(Run(watch, 0.2f, 3, true, false) == std::vector{ Step::GetUp });
+    CHECK(watch.Tries() == 1);
+    CHECK(Run(watch, Watch::kRetry - 0.1f, 3, true, false).empty());
+    CHECK(Run(watch, 0.2f, 3, true, false) == std::vector{ Step::Force });
+    CHECK(Run(watch, 60.0f, 3, true, false) == std::vector{ Step::Force });  // kTries in all, then left alone
+    CHECK(watch.Tries() == Watch::kTries);
+    // Off it, then stuck again: it starts over.
+    CHECK(Run(watch, 0.1f, 0, false, false).empty());
+    CHECK(watch.Tries() == 0);
+    CHECK(Run(watch, Watch::kSeated + 0.1f, 3, true, false) == std::vector{ Step::GetUp });
+}
+
+TEST_CASE("a station the player never sits down at lets it go after kGettingOn, a walk to it first doesn't count as sitting")
+{
+    using Watch = Scene::CraftingWatch;
+    using Step = Watch::Step;
+    Watch watch;
+    // A walk round the table and the get-on animation, then the menu: nothing.
+    CHECK(Run(watch, 2.5f, 1, true, false).empty());
+    CHECK(Run(watch, 0.9f, 3, true, false).empty());
+    CHECK(Run(watch, 1.0f, 3, true, true).empty());
+    // Stuck getting on.
+    Watch stuck;
+    CHECK(Run(stuck, Watch::kGettingOn - 0.1f, 2, true, false).empty());
+    CHECK(Run(stuck, 0.2f, 2, true, false) == std::vector{ Step::GetUp });
+    // A long walk and a slow get-on, then sat: only the sitting counts against kSeated.
+    Watch slow;
+    CHECK(Run(slow, Watch::kGettingOn - 0.5f, 1, true, false).empty());
+    CHECK(Run(slow, Watch::kSeated - 0.5f, 3, true, false).empty());
 }
 
 TEST_CASE("the scene goes into the input, and facing whoever talks only outside one")
