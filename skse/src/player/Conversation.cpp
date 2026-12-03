@@ -18,6 +18,7 @@ namespace AhShitRim::Conversation
             Dialogue::PickTracker picks;
             int                   side = 0;  // the side of CJ and the speaker the shots keep to; 0 until the first shot
             bool                  subtitlesHidden = false;
+            bool                  menuSubtitlesHidden = false;  // the dialogue menu's subtitle clips, hidden this dialogue
             bool                  subtitleShown = false;  // Skyrim's subtitle is up in San Andreas's style
         } state;
 
@@ -157,7 +158,7 @@ namespace AhShitRim::Conversation
             RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
             {
                 if (a_event && a_event->menuName == RE::JournalMenu::MENU_NAME) {
-                    FollowPrefs(cjHasPlayer, a_event->opening);
+                    FollowPrefs(cjHasPlayer && SkyrimMessages::Restyled(), a_event->opening);
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -211,7 +212,7 @@ namespace AhShitRim::Conversation
                             hudSubtitle.shown = type == RE::HUD_MESSAGE_TYPE::kShowSubtitle;
                             hudSubtitle.text = hudSubtitle.shown && data->text.c_str() ? data->text.c_str() : "";
                             hudSubtitle.count++;
-                            if (cjHasPlayer) {
+                            if (cjHasPlayer && SkyrimMessages::Restyled()) {
                                 // Skyrim's HUD never gets it: its subtitle clip came back with every line once its
                                 // subtitle settings were on (SubtitleForcing), over San Andreas's.
                                 return RE::UI_MESSAGE_RESULTS::kHandled;
@@ -297,9 +298,10 @@ namespace AhShitRim::Conversation
             });
         }
 
-        void HideDialogueMenuSubtitles()
+        // a_hide false shows them again once (asr.restyle turning RestyleSkyrimText off in a dialogue).
+        void HideDialogueMenuSubtitles(bool a_hide = true)
         {
-            SKSE::GetTaskInterface()->AddUITask([]() {
+            SKSE::GetTaskInterface()->AddUITask([a_hide]() {
                 static std::vector<std::string> paths;
                 static auto                     searched = std::chrono::steady_clock::time_point{};
                 static bool                     loggedNone = false;
@@ -330,7 +332,7 @@ namespace AhShitRim::Conversation
                 for (const auto& path : paths) {
                     RE::GFxValue clip;
                     if (movie->GetVariable(&clip, path.c_str()) && clip.IsDisplayObject()) {
-                        clip.SetMember("_visible", RE::GFxValue(false));
+                        clip.SetMember("_visible", RE::GFxValue(!a_hide));
                         any = true;
                     }
                 }
@@ -379,11 +381,13 @@ namespace AhShitRim::Conversation
     Dialogue::Category Update(float a_delta)
     {
         cjHasPlayer = true;
+        // [Hud] RestyleSkyrimText=0: Skyrim's subtitles stay Skyrim's, by the player's own subtitle settings.
+        const bool restyled = SkyrimMessages::Restyled();
         {
             auto* ui = RE::UI::GetSingleton();
-            FollowPrefs(true, ui && ui->IsMenuOpen(RE::JournalMenu::MENU_NAME));
+            FollowPrefs(restyled, ui && ui->IsMenuOpen(RE::JournalMenu::MENU_NAME));
         }
-        HideSkyrimSubtitles(true);
+        HideSkyrimSubtitles(restyled);
         auto*      topics = RE::MenuTopicManager::GetSingleton();
         const auto speaker = Speaker(topics);
         auto       say = Dialogue::Category::None;
@@ -411,10 +415,18 @@ namespace AhShitRim::Conversation
             }
         }
         state.director.Tick(a_delta);
-        if (speaker) {
+        if (speaker && restyled) {
             HideDialogueMenuSubtitles();
+            state.menuSubtitlesHidden = true;
+        } else if (speaker && state.menuSubtitlesHidden) {
+            HideDialogueMenuSubtitles(false);
+            state.menuSubtitlesHidden = false;
+        } else if (!speaker) {
+            state.menuSubtitlesHidden = false;
         }
-        FollowSubtitle(s.line);
+        if (restyled) {
+            FollowSubtitle(s.line);
+        }
         return say;
     }
 

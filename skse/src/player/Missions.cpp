@@ -2,6 +2,7 @@
 
 #include "Ini.h"
 #include "hud/SaHud.h"
+#include "hud/SkyrimMessages.h"
 #include "../../../protocol/cpp/missions.h"  // by path: "missions.h" would find player/Missions.h first on Windows
 
 #include <atomic>
@@ -72,15 +73,17 @@ namespace AhShitRim::Missions
         if (name.empty() && quest && quest->GetName()) {
             name = quest->GetName();
         }
-        const auto notice = NoticeOf(type, quest ? static_cast<int>(quest->GetType()) : -1, name);
+        const bool restyled = SkyrimMessages::Restyled();  // [Hud] RestyleSkyrimText=0: the quest's name stays in Skyrim's font
+        const auto notice = NoticeUnder(NoticeOf(type, quest ? static_cast<int>(quest->GetType()) : -1, name), restyled);
         if (notice == Notice::None) {
             return false;
         }
-        SKSE::log::info("missions: {} {} ({:08X}), shown as San Andreas's {}", notice == Notice::Title ? "started" : "completed", name,
-            quest ? quest->GetFormID() : 0, notice == Notice::Title ? "mission title" : "mission passed");
+        const bool swallowed = SwallowsSkyrims(notice, restyled);
+        SKSE::log::info("missions: {} {} ({:08X}), shown as San Andreas's {}{}", notice == Notice::Title ? "started" : "completed", name,
+            quest ? quest->GetFormID() : 0, notice == Notice::Title ? "mission title" : "mission passed", swallowed ? "" : ", Skyrim's own message too");
         std::scoped_lock guard(state.lock);
         state.notices.push_back({ notice, std::move(name) });
-        return true;
+        return swallowed;
     }
 
     std::uint8_t Update(float a_delta)

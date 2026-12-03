@@ -1,0 +1,78 @@
+// [Hud] RestyleSkyrimText (docs/DESIGN.md, "Skyrim's text in Skyrim's font"): Skyrim's own text in San Andreas's style
+// (on, the default) or left to Skyrim's HUD and font (off), both in one session through asr.restyle. In Riverwood with
+// Skyrim's subtitle settings on: CJ takes the player, Faendal starts a conversation, a quest starts and a notification
+// comes, once with the option on and once off. On: the location is San Andreas's zone name, the subtitle is drawn in
+// San Andreas's style (and Skyrim's isn't), the quest's title is San Andreas's mission title, the notification goes to
+// San Andreas's help box. Off: no zone name drawn, Skyrim's subtitle settings stay the player's, Skyrim's own subtitle
+// and quest messages show, the notification is kept as Skyrim's, a quest completed shows San Andreas's "mission
+// passed!" and then Skyrim's own message, and walking back into Riverwood gives Skyrim's own banner. Screenshots with
+// the HUD at each moment, to be looked at. Like hud-texts.json's walk, the last part needs a new character (a fresh
+// session): Skyrim names Riverwood on the way back only once. scripts/skytest.ps1 run scenarios/skyrim-text.json.
+{
+  "name": "skyrim-text",
+  "steps": [
+    { "label": "to Riverwood", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "Skyrim's player healthy", "cmd": "console", "command": "player.restoreav health 10000" },
+    { "label": "Skyrim has the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "Skyrim's general subtitles on", "cmd": "console", "command": "setini \"bGeneralSubtitles:Interface\" 1" },
+    { "label": "and its dialogue subtitles", "cmd": "console", "command": "setini \"bDialogueSubtitles:Interface\" 1" },
+
+    { "label": "on: San Andreas's style", "cmd": "asr.restyle", "on": true, "expect": "on == true" },
+    { "label": "CJ takes the player in Riverwood", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "its zone name comes up", "cmd": "wait", "until": "zoneAlpha > 0.95", "for": "asr.hud", "timeout": 1.5 },
+    { "cmd": "screenshot", "name": "on-zone", "hud": true },
+    { "label": "Faendal next to the player", "cmd": "console", "ref": "0x0001348C", "command": "moveto player" },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "Faendal talks to the player", "cmd": "console", "ref": "0x0001348C", "command": "activate player" },
+    { "cmd": "wait", "seconds": 2.5 },
+    { "cmd": "screenshot", "name": "on-dialogue", "hud": true },
+    { "label": "leaves the conversation", "cmd": "pad", "buttons": "b", "seconds": 0.1 },
+    { "cmd": "wait", "seconds": 2 },
+    { "cmd": "console", "command": "resetquest MQ103" },
+    { "label": "a quest started: San Andreas's mission title", "cmd": "asr.quest", "command": "setstage MQ103 10", "expect": "shown == title" },
+    { "cmd": "wait", "seconds": 1.5 },
+    { "cmd": "screenshot", "name": "on-quest", "hud": true },
+    { "label": "a mod's notification: San Andreas's help box", "cmd": "asr.notify", "text": "Merhaba, şövalye! Iğdır'a gidiyoruz.",
+      "expect": "action == help" },
+    { "cmd": "wait", "seconds": 0.5 },
+    { "cmd": "screenshot", "name": "on-notify", "hud": true },
+    { "cmd": "wait", "seconds": 6 },
+
+    { "label": "Skyrim has the player again", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "off: Skyrim's own HUD and font", "cmd": "asr.restyle", "on": false,
+      "expect": ["on == false", "generalSubtitles == true", "dialogueSubtitles == true"] },
+    { "label": "CJ takes the player: no zone name drawn", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "nothing in San Andreas's zone name", "cmd": "asr.hud", "expect": ["zone == \"\"", "restyled == false"] },
+    { "label": "Skyrim's subtitle settings not forced", "cmd": "asr.restyle", "expect": ["generalSubtitles == true", "dialogueSubtitles == true"] },
+    { "label": "Faendal talks to the player again", "cmd": "console", "ref": "0x0001348C", "command": "activate player" },
+    { "cmd": "wait", "seconds": 2.5 },
+    { "cmd": "screenshot", "name": "off-dialogue", "hud": true },
+    { "label": "leaves the conversation", "cmd": "pad", "buttons": "b", "seconds": 0.1 },
+    { "cmd": "wait", "seconds": 2 },
+    { "cmd": "console", "command": "resetquest MQ103" },
+    { "label": "a quest started: Skyrim's own", "cmd": "console", "command": "setstage MQ103 10" },
+    { "cmd": "wait", "seconds": 1.5 },
+    { "cmd": "screenshot", "name": "off-quest", "hud": true },
+    { "label": "the quest completed: San Andreas's mission passed, Skyrim's own message too", "cmd": "asr.quest", "command": "completequest MQ103",
+      "expect": ["shown contains mission passed", "cue contains passed"] },
+    { "cmd": "wait", "seconds": 1 },
+    { "cmd": "screenshot", "name": "off-passed", "hud": true },
+    { "cmd": "wait", "seconds": 4 },
+    { "cmd": "screenshot", "name": "off-completed", "hud": true },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "a mod's notification: kept as Skyrim's", "cmd": "asr.notify", "text": "Merhaba, şövalye! Iğdır'a gidiyoruz.",
+      "expect": ["action == kept", "rule == RestyleSkyrimText=0"] },
+    { "cmd": "wait", "seconds": 0.5 },
+    { "cmd": "screenshot", "name": "off-notify", "hud": true },
+    { "label": "CJ sprints west out of Riverwood", "cmd": "asr.walk", "points": "16100,-47050; 13500,-47200", "gait": "sprint", "stuck": 8 },
+    { "label": "and back until Skyrim names where he is", "cmd": "asr.walk", "points": "16100,-47050; 18500,-46500; 19500,-46000", "gait": "sprint",
+      "stuck": 8, "untilZone": true },
+    { "cmd": "wait", "seconds": 0.5 },
+    { "label": "left to Skyrim's banner", "cmd": "asr.hud", "expect": ["zone == \"\"", "lastRule == RestyleSkyrimText=0"] },
+    { "cmd": "screenshot", "name": "off-zone", "hud": true },
+
+    { "label": "back on for whatever runs next", "cmd": "asr.restyle", "on": true, "expect": "on == true" }
+  ]
+}

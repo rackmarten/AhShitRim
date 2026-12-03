@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `RestyleSkyrimText=0` under `[Hud]` in `AhShitRim.ini` keeps Skyrim's own text in Skyrim's HUD and font while CJ has the player: subtitles, location names, quest started and completed, and the notifications that went to San Andreas's help box. San Andreas's font has no letters for many languages (Turkish ş, ğ, ı came out garbled), so a translated Skyrim reads right with it off. With it off Skyrim's own subtitle settings decide whether there are subtitles at all, the people's lines about CJ's guns are heard without a subtitle, and San Andreas's own texts (Wasted, Busted, mission passed, vehicle names) stay as they are. Not yet covered: the activation prompt ("E: Open ...") and the line for quest items taken from a body still use San Andreas's font. The default, `1`, is the San Andreas style as before; the launcher and `deploy-local.ps1` keep the setting when they rewrite the ini.
+- A test kit check for it (`scenarios/skyrim-text.json`): both settings in one session through the new `asr.restyle`, with screenshots of a conversation, a quest, a notification and a location for each.
+
 ## [0.2.1] - 2026-11-22
 
 Fixes from Ustengrav and Windhelm: the crash in Ustengrav Depths, Whirlwind Sprint indoors, the note on Jurgen Windcaller's tomb, the gun that flashed with the homies' shots, and bicycles' lights.
