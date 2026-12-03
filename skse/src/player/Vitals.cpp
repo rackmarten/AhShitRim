@@ -91,10 +91,10 @@ namespace AhShitRim::Vitals
             }
             state.unboundAge = 0.0f;
             auto* quest = RE::TESForm::LookupByID<RE::TESQuest>(kUnbound);
-            const char* name = quest ? quest->GetName() : nullptr;
             // Enabled, as the console's GetQuestRunning reads it: CommonLib's IsRunning is true for any quest that isn't
-            // stopping, one never started too (a game begun elsewhere than Helgen, a coc from the main menu).
-            state.unbound = name && std::string_view(name) == "Unbound" && quest->IsEnabled() && !quest->IsCompleted();
+            // stopping, one never started too (a game begun elsewhere than Helgen, a coc from the main menu). By form id
+            // alone: a translated Skyrim doesn't call it "Unbound".
+            state.unbound = quest && quest->IsEnabled() && !quest->IsCompleted();
             return state.unbound;
         }
 
@@ -148,18 +148,16 @@ namespace AhShitRim::Vitals
             return a_player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) <= 0.0f || Bleeding(a_player);
         }
 
-        // Remembers the temple of the hold the player is in (its location, or the one that holds it, named
-        // after a hold or a city); the wilds have no location and keep the last one.
+        // Remembers the temple of the hold the player is in (its location, or one that holds it, is a hold's or a
+        // city's, by form id); the wilds have no location and keep the last one.
         void TrackTemple(RE::PlayerCharacter* a_player)
         {
             for (auto* location = a_player->GetCurrentLocation(); location; location = location->parentLoc) {
-                const char* name = location->GetName();
-                if (!name) {
-                    continue;  // an unnamed location in the chain
-                }
-                if (const auto* temple = Wasted::ForPlace(name)) {
+                if (const auto* temple = Wasted::ForLocation(location->GetFormID())) {
                     if (temple != state.temple) {
-                        SKSE::log::info("vitals: the player is in {} ({}), its temple is the {}", name, temple->cell, temple->name);
+                        const char* name = location->GetName();
+                        SKSE::log::info("vitals: the player is in {} ({:08X}, {}), its temple is the {}", name ? name : "", location->GetFormID(), temple->cell,
+                            temple->name);
                     }
                     state.temple = temple;
                     return;
@@ -560,6 +558,9 @@ namespace AhShitRim::Vitals
     }
 
     bool IsWasted() { return state.sequence.Running() && state.sequence.GetPhase() != Wasted::Phase::Waking; }
+
+    const char* DebugTempleCell() { return state.temple ? state.temple->cell : ""; }
+    bool        DebugUnbound() { return UnboundRunning(1.0f); }
 
     bool IsDown() { return state.sequence.Running() && state.frame.down; }
 

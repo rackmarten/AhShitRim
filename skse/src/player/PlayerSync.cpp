@@ -128,6 +128,7 @@ namespace AhShitRim::PlayerSync
             bool           shopActivate = false;  // E pressed while Ammu-Nation is open, for its next frame
             Knock::Down    down;                  // the player knocked down (ragdolled) in Skyrim, and for how long
             Knock::Skeleton skeleton;             // its skeleton left behind in its ragdoll after it's up again
+            Scene::CraftingWatch crafting;        // the player on a crafting station with no crafting menu
             bool           standing = false;      // CJ stands (Standing::Stands), so the player does too
             Pad::Mapper    pad;                   // the gamepad (DESIGN.md, Controller), from Skyrim's own gamepad events
             Pad::Look      padLook;               // [Input] PadLookSpeed, PadAimSpeed, PadInvertY
@@ -834,6 +835,7 @@ namespace AhShitRim::PlayerSync
             state.owned = true;
             state.control = Scene::Control::Cj;
             state.down.Reset();
+            state.crafting = {};
             Vitals::OnTakeOver(a_player);
             Looting::SetHandedOver(true);
             state.haveCameraOffset = false;
@@ -1222,6 +1224,35 @@ namespace AhShitRim::PlayerSync
                 sent ? "" : " (the link is down)");
         }
 
+        // On a crafting station with no crafting menu (Scene::CraftingWatch), where only the menu's own exit lets the player
+        // go: it's made to get up, and CJ is his own again.
+        void WatchCrafting(RE::PlayerCharacter* a_player, float a_delta)
+        {
+            const auto* actorState = a_player->AsActorState();
+            const auto  sit = actorState ? static_cast<std::uint8_t>(actorState->GetSitSleepState()) : Scene::kSitNormal;
+            const auto  furniture = a_player->GetOccupiedFurniture().get();
+            auto*       base = furniture ? furniture->GetBaseObject() : nullptr;
+            auto*       station = base ? base->As<RE::TESFurniture>() : nullptr;
+            const bool  crafting = station && station->workBenchData.benchType.get() != RE::TESFurniture::WorkBenchData::BenchType::kNone;
+            auto*       ui = RE::UI::GetSingleton();
+            const bool  menu = ui && ui->IsMenuOpen(RE::CraftingMenu::MENU_NAME);
+            const auto  step = state.crafting.Tick(a_delta, sit, crafting, menu);
+            if (step == Scene::CraftingWatch::Step::None) {
+                return;
+            }
+            auto*      camera = RE::PlayerCamera::GetSingleton();
+            const int  cameraState = camera && camera->currentState ? static_cast<int>(camera->currentState->id) : -1;
+            SKSE::log::warn("player sync: the player sits on crafting station {:08X} ({}) with no crafting menu for {:.1f} s (sit state {}, camera state {}): "
+                            "made to get up ({}, try {})",
+                furniture->GetFormID(), furniture->GetName(), state.crafting.Seconds(), sit, cameraState,
+                step == Scene::CraftingWatch::Step::GetUp ? "Skyrim's get-up" : "at once", state.crafting.Tries());
+            if (step == Scene::CraftingWatch::Step::GetUp) {
+                a_player->InitiateGetUpPackage();
+            } else {
+                a_player->StopInteractingQuick(true);
+            }
+        }
+
         void Drive(RE::PlayerCharacter* a_player, float a_delta)
         {
             auto& link = LinkService::Get();
@@ -1259,6 +1290,7 @@ namespace AhShitRim::PlayerSync
             if (scene) {
                 state.lastPlaced = a_player->GetPosition();  // Skyrim moving the player in a scene isn't a jump
             }
+            WatchCrafting(a_player, a_delta);
             WatchShout(a_player);
             // A dialogue's cutscene: CJ greets, answers each topic and says goodbye in his own voice.
             if (const auto line = Conversation::Update(a_delta); line != Dialogue::Category::None && !Vitals::IsDown()) {
@@ -2181,6 +2213,8 @@ namespace AhShitRim::PlayerSync
     }
 
     bool DebugOwned() { return state.owned; }
+
+    const char* DebugControl() { return Scene::NameOf(state.control); }
 
     std::uint32_t DebugHandover() { return state.handover; }
 

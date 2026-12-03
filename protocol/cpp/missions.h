@@ -55,6 +55,20 @@ namespace AhShitRim::Missions
         return a_hudType == kHudQuestStarted ? Notice::Title : a_hudType == kHudQuestComplete ? Notice::Passed : Notice::None;
     }
 
+    // Under [Hud] RestyleSkyrimText=0 (a_restyle false) the quest's name stays in Skyrim's font: no mission title (Skyrim
+    // shows the quest started), and a completed quest keeps Skyrim's own message while San Andreas's "mission passed!"
+    // (its own text) still comes, as a misc quest's odd job passed does.
+    constexpr Notice NoticeUnder(Notice a_notice, bool a_restyle)
+    {
+        return !a_restyle && a_notice == Notice::Title ? Notice::None : a_notice;
+    }
+
+    // Whether Skyrim's own HUD message for a_notice is swallowed (San Andreas shows it instead).
+    constexpr bool SwallowsSkyrims(Notice a_notice, bool a_restyle)
+    {
+        return a_restyle && a_notice != Notice::None;
+    }
+
     // Whether one of Skyrim's HUD messages may mean a Miscellaneous quest was just done. Skyrim sends no
     // "quest completed" for those, only their objectives (A Lovely Letter's last is "Talk to Faendal"
     // completed, and its script then stops the quest), so an objective completed makes the quest a

@@ -132,3 +132,23 @@ TEST_CASE("the tables are whole: every rule named once, every type once")
     }
     CHECK(NameOf(Action::ZoneName) == "zone name");
 }
+
+TEST_CASE("RestyleSkyrimText=0 leaves Skyrim's text to Skyrim's HUD; hidden stays hidden")
+{
+    static const auto patterns = EnglishPatterns();
+    const auto        under = [&](std::string_view a_text, int a_type, bool a_restyle) {
+        return ForSkyrimText(Classify(a_type, a_text, patterns), a_restyle).action;
+    };
+    CHECK(under("Riverwood", Types::kShowLocationName, true) == Action::ZoneName);  // on: as before
+    CHECK(under("Riverwood", Types::kShowLocationName, false) == Action::Keep);
+    CHECK(under("Bleak Falls Barrow", Types::kLocationDiscovery, false) == Action::Keep);
+    CHECK(under("Bleak Falls Barrow", Types::kQuestStarted, false) == Action::Keep);
+    CHECK(under("Lydia: I am sworn to carry your burdens.", Types::kShowSubtitle, false) == Action::Keep);
+    CHECK(under("", Types::kWordOfPowerLearned, false) == Action::Keep);
+    CHECK(under("Some mod's own message", Types::kNotification, false) == Action::Keep);
+    CHECK(under("Some mod's own message", Types::kNotification, true) == Action::Help);
+    CHECK(under("Iron Sword added", Types::kNotification, false) == Action::Hide);
+    CHECK(under("One-handed increased to 16", Types::kSkillIncrease, false) == Action::Hide);
+    CHECK(under("", Types::kNotification, false) == Action::Hide);
+    CHECK(ForSkyrimText(Classify(Types::kShowLocationName, "Riverwood", patterns), false).rule == "RestyleSkyrimText=0");
+}

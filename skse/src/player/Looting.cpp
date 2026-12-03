@@ -1,6 +1,7 @@
 #include "player/Looting.h"
 
 #include "hud/SaHud.h"
+#include "hud/SkyrimMessages.h"
 #include "loot.h"
 #include "menus.h"
 
@@ -157,7 +158,7 @@ namespace AhShitRim::Looting
                 SaHud::PlayHudSound(HudSounds::Sound::PickupMoney);  // San Andreas's money pickup
             }
             if (const auto text = Loot::QuestItemsText(haul.questItems); !text.empty()) {
-                SaHud::ShowHelp(text, 4.0f);
+                SaHud::ShowHelp(SkyrimMessages::ForSaFont(text), 4.0f);
             }
             SKSE::log::info("looting: {} gold and {} quest items taken from {} ({:08X}){}", haul.gold, haul.questItems.size(), a_ref->GetDisplayFullName(),
                 a_ref->GetFormID(), a_steal ? ", stolen" : "");

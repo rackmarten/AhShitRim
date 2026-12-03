@@ -3,6 +3,7 @@
 
 #include "Ini.h"
 #include "hud/SaHud.h"
+#include "hud/SkyrimMessages.h"
 #include "link/LinkService.h"
 #include "reactions.h"
 #include "weapons.h"
@@ -233,13 +234,18 @@ namespace AhShitRim::People
             state.voiceSubtitle = state.voice.IsValid();
             state.voiceAt = a_now;
             state.voiceText = text;
-            if (!text.empty()) {
+            // [Hud] RestyleSkyrimText=0: Skyrim's text stays out of San Andreas's font, so the line is heard without
+            // San Andreas's subtitle.
+            if (!SkyrimMessages::Restyled()) {
+                state.voiceSubtitle = false;
+                state.voiceText.clear();
+            } else if (!text.empty()) {
                 SaHud::ShowSubtitle(text, state.voiceSubtitle ? kLineLongest : kLineUnvoiced);
             }
             if (state.loggedLines < kLoggedLines) {
                 state.loggedLines++;
                 SKSE::log::info("people: {} ({:08X}) says {:08X} '{}' from {}{}", a_speaker->GetName(), a_speaker->GetFormID(), a_info->GetFormID(), text,
-                    voice && *voice ? voice : "no voice file", state.voiceSubtitle ? "" : " (no sound)");
+                    voice && *voice ? voice : "no voice file", state.voice.IsValid() ? "" : " (no sound)");
             }
             return true;
         }

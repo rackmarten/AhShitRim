@@ -314,6 +314,17 @@ namespace AhShitRim::HudMessages
         return { best->action, best->name };
     }
 
+    // A verdict under [Hud] RestyleSkyrimText. Off (a_restyle false), Skyrim's own text stays in Skyrim's HUD and
+    // font: what would have been drawn in San Andreas's help box, zone name, mission title or subtitles is kept as
+    // Skyrim's (San Andreas's font lacks letters such as Turkish ş, ğ, ı). What is hidden stays hidden.
+    constexpr Verdict ForSkyrimText(Verdict a_verdict, bool a_restyle)
+    {
+        if (a_restyle || a_verdict.action == Action::Keep || a_verdict.action == Action::Hide) {
+            return a_verdict;
+        }
+        return { Action::Keep, "RestyleSkyrimText=0" };
+    }
+
     // The zone name for a location message's text: without the "discovered" Skyrim's banner may put after it
     // (its sDiscoveredText), and trimmed.
     inline std::string ZoneText(std::string_view a_text, std::string_view a_discovered)

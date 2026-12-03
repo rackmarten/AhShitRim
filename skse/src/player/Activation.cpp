@@ -2,6 +2,7 @@
 
 #include "activate.h"
 #include "hud/SaHud.h"
+#include "hud/SkyrimMessages.h"
 #include "link/LinkService.h"
 #include "player/AmmuNation.h"
 #include "player/Conversation.h"
@@ -294,7 +295,8 @@ namespace AhShitRim::Activation
                 text = "";
             }
             const char* name = a_ref->GetDisplayFullName();
-            return Activate::Prompt(text.c_str() ? text.c_str() : "", name ? name : "", PlayerSync::PadInUse() ? Pad::kActivateName : "E");
+            return SkyrimMessages::ForSaFont(
+                Activate::Prompt(text.c_str() ? text.c_str() : "", name ? name : "", PlayerSync::PadInUse() ? Pad::kActivateName : "E"));
         }
     }
 

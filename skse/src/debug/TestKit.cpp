@@ -30,9 +30,11 @@
 #include "passengers.h"
 #include "pose.h"
 #include "player/Riders.h"
+#include "player/Vitals.h"
 #include "vehicle_hits.h"
 #include "vehicle_kinds.h"
 #include "wanted.h"
+#include "wasted.h"
 #include "weapons.h"
 
 // The Grove Street crew's command builds once the crew is in (player/Homies.h, protocol v39); before, asr.crew isn't
@@ -1818,7 +1820,7 @@ namespace AhShitRim::TestKit
             static constexpr std::string_view kMenus[] = { RE::TweenMenu::MENU_NAME, RE::JournalMenu::MENU_NAME, RE::SleepWaitMenu::MENU_NAME,
                 RE::DialogueMenu::MENU_NAME, RE::MapMenu::MENU_NAME, RE::InventoryMenu::MENU_NAME, RE::MagicMenu::MENU_NAME, RE::StatsMenu::MENU_NAME,
                 RE::FavoritesMenu::MENU_NAME, RE::ContainerMenu::MENU_NAME, RE::BarterMenu::MENU_NAME, RE::MessageBoxMenu::MENU_NAME,
-                RE::Console::MENU_NAME };
+                RE::Console::MENU_NAME, RE::CraftingMenu::MENU_NAME };
             JsonArray open;
             if (auto* ui = RE::UI::GetSingleton()) {
                 for (const auto name : kMenus) {
@@ -2537,7 +2539,35 @@ namespace AhShitRim::TestKit
                         { "vehicle", text.vehicle }, { "vehicleAlpha", Round(text.vehicleAlpha) }, { "vehiclePhase", text.vehiclePhase },
                         { "help", text.help }, { "helpAlpha", Round(text.helpAlpha) }, { "zones", counts.zones }, { "helps", counts.helps },
                         { "hidden", counts.hidden }, { "lastZone", counts.lastZone }, { "lastHelp", counts.lastHelp },
-                        { "lastHidden", counts.lastHidden }, { "lastRule", counts.lastRule }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
+                        { "lastHidden", counts.lastHidden }, { "lastRule", counts.lastRule }, { "kept", counts.kept }, { "lastKept", counts.lastKept },
+                        { "restyled", SkyrimMessages::Restyled() }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
+                });
+
+            SkseTestKit::AddCommand("asr.restyle", "[on=<bool>]",
+                "[Hud] RestyleSkyrimText: whether Skyrim's subtitles, location names, quest titles and notifications show in San Andreas's "
+                "styles and font (on) or stay Skyrim's (off); on= sets it until the game closes. Answers it and Skyrim's subtitle settings as they are now",
+                [](Call& a_call) -> Json {
+                    if (a_call.Has("on")) {
+                        SkyrimMessages::DebugRestyle(a_call.Flag("on"));
+                    }
+                    auto*       prefs = RE::INIPrefSettingCollection::GetSingleton();
+                    auto* const general = prefs ? prefs->GetSetting("bGeneralSubtitles:Interface") : nullptr;
+                    auto* const dialogue = prefs ? prefs->GetSetting("bDialogueSubtitles:Interface") : nullptr;
+                    return JsonObject{ { "on", SkyrimMessages::Restyled() }, { "generalSubtitles", general && general->GetBool() },
+                        { "dialogueSubtitles", dialogue && dialogue->GetBool() } };
+                });
+
+            SkseTestKit::AddCommand("asr.rename", "<ref> <name...>",
+                "Gives a reference another display name (SetDisplayName, which a save keeps), for text checks: a translated name in the "
+                "activation prompt; answers its name now",
+                [](Call& a_call) -> Json {
+                    auto* ref = SkseTestKit::FindRef(a_call.Text("ref"));
+                    if (!ref) {
+                        throw Error("no such reference");
+                    }
+                    ref->SetDisplayName(RE::BSFixedString(a_call.Text("name").c_str()), true);
+                    const char* name = ref->GetDisplayFullName();
+                    return JsonObject{ { "name", std::string(name ? name : "") } };
                 });
 
             SkseTestKit::AddTask("asr.notify", "<text...>",
@@ -2558,6 +2588,9 @@ namespace AhShitRim::TestKit
                         }
                         if (now.helps != before.helps) {
                             return JsonObject{ { "action", "help" }, { "text", now.lastHelp }, { "rule", now.lastRule } };
+                        }
+                        if (now.kept != before.kept) {
+                            return JsonObject{ { "action", "kept" }, { "text", now.lastKept }, { "rule", now.lastRule } };
                         }
                         if (a_call.Seconds() > 3.0) {
                             return JsonObject{ { "action", "kept" } };
@@ -2763,6 +2796,49 @@ namespace AhShitRim::TestKit
         float      g_lastPerLanded = 0.0f;  // asr.swing's last health drop per landed (Damage::Blows), for vsLast
         RE::FormID g_victim = 0;            // the last asr.victim placed or asr.seated found: asr.victim:, and ref's default
         RE::FormID g_placed = 0;            // the last guard asr.victim placed, taken out by the next
+        RE::ObjectRefHandle g_station;      // the last crafting station asr.station found, for asr.use
+
+        // Skyrim's camera state now, by name.
+        std::string CameraStateName()
+        {
+            static constexpr const char* kNames[] = { "firstPerson", "autoVanity", "vats", "free", "iron sights", "furniture", "pcTransition",
+                "tween", "animated", "thirdPerson", "mount", "bleedout", "dragon" };
+            auto*      camera = RE::PlayerCamera::GetSingleton();
+            const auto id = camera && camera->currentState ? static_cast<std::size_t>(camera->currentState->id) : std::size(kNames);
+            return id < std::size(kNames) ? kNames[id] : "none";
+        }
+
+        // A furniture's kind for asr.station: its workbench type, a create-object bench by its keyword, else a chair.
+        std::string StationKind(RE::TESFurniture* a_furniture)
+        {
+            using Bench = RE::TESFurniture::WorkBenchData::BenchType;
+            switch (a_furniture->workBenchData.benchType.get()) {
+            case Bench::kEnchanting: return "enchanting";
+            case Bench::kAlchemy: return "alchemy";
+            case Bench::kSmithingWeapon: return "grindstone";
+            case Bench::kSmithingArmor: return "workbench";
+            case Bench::kCreateObject:
+                if (a_furniture->HasKeywordString("CraftingSmithingForge")) {
+                    return "forge";
+                }
+                if (a_furniture->HasKeywordString("CraftingSmelter")) {
+                    return "smelter";
+                }
+                if (a_furniture->HasKeywordString("CraftingTanningRack")) {
+                    return "tanning";
+                }
+                if (a_furniture->HasKeywordString("CraftingCookpot")) {
+                    return "cooking";
+                }
+                return "other";
+            case Bench::kNone:
+                return a_furniture->furnFlags.any(RE::TESFurniture::ActiveMarker::kCanSit) && a_furniture->furnFlags.none(RE::TESFurniture::ActiveMarker::kCanLean) ?
+                           "chair" :
+                           "other";
+            default:
+                return "other";
+            }
+        }
 
         RE::NiPoint3 CjFeet()
         {
@@ -3007,6 +3083,140 @@ namespace AhShitRim::TestKit
                     return JsonObject{ { "at", Spot(at) }, { "heading", Round(heading) } };
                 });
 
+            SkseTestKit::AddCommand("asr.station", "<kind> [radius] [meters=] [bearing=] [base=]",
+                "The nearest loaded crafting station of a kind within radius (6000) of the player: enchanting, alchemy, forge, smelter, tanning, "
+                "grindstone, workbench, cooking, chair (a seat that isn't one), or name:<text> (a furniture whose name has it); Skyrim's player (asr.cj on=false first) put meters (1) from it "
+                "(from where it stands, or at bearing: degrees from north, clockwise), facing it, for asr.use; base=<form id, hex>: the nearest "
+                "furniture of that base instead (kind is then only a label)",
+                [](Call& a_call) -> Json {
+                    if (PlayerSync::DebugOwned()) {
+                        throw Error("San Andreas has the player: asr.cj on=false first");
+                    }
+                    auto*       player = RE::PlayerCharacter::GetSingleton();
+                    auto*       tes = RE::TES::GetSingleton();
+                    const auto  kind = a_call.Text("kind");
+                    const float radius = static_cast<float>(a_call.Number("radius", 6000.0));
+                    const float meters = static_cast<float>(a_call.Number("meters", 1.0));
+                    if (!player || !tes) {
+                        throw Error("no player yet");
+                    }
+                    // base=<form id>: the nearest of that furniture instead (one placed with the console's placeatme).
+                    const RE::FormID   base_ = a_call.Has("base") ? static_cast<RE::FormID>(std::stoul(a_call.Text("base"), nullptr, 16)) : 0;
+                    RE::TESObjectREFR* best = nullptr;
+                    float              bestDistance = radius;
+                    tes->ForEachReferenceInRange(player, radius, [&](RE::TESObjectREFR* a_ref) {
+                        auto* base = a_ref && !a_ref->IsDisabled() && !a_ref->IsDeleted() && a_ref->Is3DLoaded() ? a_ref->GetBaseObject() : nullptr;
+                        auto* furniture = base ? base->As<RE::TESFurniture>() : nullptr;
+                        const bool named = kind.starts_with("name:") && furniture && std::string_view(furniture->GetName()).find(kind.substr(5)) != std::string_view::npos;
+                        if (furniture && (base_ ? furniture->GetFormID() == base_ : named || StationKind(furniture) == kind)) {
+                            if (const float d = a_ref->GetPosition().GetDistance(player->GetPosition()); d < bestDistance) {
+                                best = a_ref;
+                                bestDistance = d;
+                            }
+                        }
+                        return RE::BSContainer::ForEachResult::kContinue;
+                    });
+                    if (!best) {
+                        throw Error(std::format("no {} within {:.0f} of the player", kind, radius));
+                    }
+                    g_station = best->GetHandle();
+                    // From where the player stands, toward it: meters short of its middle.
+                    const auto middle = best->Get3D() ? best->Get3D()->worldBound.center : best->GetPosition();
+                    auto       way = middle - player->GetPosition();
+                    if (a_call.Has("bearing")) {  // from that compass bearing (degrees, 0 north, clockwise) instead
+                        const float bearing = static_cast<float>(a_call.Number("bearing", 0.0)) * std::numbers::pi_v<float> / 180.0f;
+                        way = RE::NiPoint3(-std::sin(bearing), -std::cos(bearing), 0.0f);
+                    }
+                    way.z = 0.0f;
+                    const float length = std::hypot(way.x, way.y);
+                    way = length > 0.001f ? way / length : RE::NiPoint3(0.0f, 1.0f, 0.0f);
+                    const auto at = RE::NiPoint3(middle.x, middle.y, best->GetPosition().z) - way * (meters * Pose::kUnitsPerMeter);
+                    const float heading = std::atan2(way.x, way.y);
+                    player->SetPosition(at, true);
+                    player->SetHeading(heading);
+                    return JsonObject{ { "ref", SkseTestKit::FormId(best->GetFormID()) }, { "name", best->GetName() }, { "kind", StationKind(best->GetBaseObject()->As<RE::TESFurniture>()) },
+                        { "distance", Round(bestDistance, 1.0) }, { "at", Spot(at) }, { "heading", Round(heading) } };
+                });
+
+            SkseTestKit::AddCommand("asr.use", "[third=<bool>]",
+                "Activates the station asr.station found by the player, as E on it does (Activation::Activate: Skyrim's own activation); "
+                "with CJ on the player, he takes it. third=true puts Skyrim's camera in third person first",
+                [](Call& a_call) -> Json {
+                    auto  station = g_station.get();
+                    auto* player = RE::PlayerCharacter::GetSingleton();
+                    if (!station || !player) {
+                        throw Error("no station: asr.station first");
+                    }
+                    if (a_call.Flag("third", false)) {
+                        if (auto* camera = RE::PlayerCamera::GetSingleton()) {
+                            camera->ForceThirdPerson();
+                        }
+                    }
+                    station->ActivateRef(player, 0, nullptr, 1, false);
+                    return JsonObject{ { "ref", SkseTestKit::FormId(station->GetFormID()) }, { "name", station->GetName() } };
+                });
+
+            SkseTestKit::AddCommand("asr.benches", "",
+                "Every loaded furniture form with a workbench type: its form id, name, bench type (1 create object, 2 grindstone, 3 enchanting, "
+                "4 enchanting experiment, 5 alchemy, 6 alchemy experiment, 7 workbench) and its keywords",
+                [](Call&) -> Json {
+                    auto*     data = RE::TESDataHandler::GetSingleton();
+                    JsonArray out;
+                    if (data) {
+                        for (auto* furniture : data->GetFormArray<RE::TESFurniture>()) {
+                            const auto type = furniture ? static_cast<int>(furniture->workBenchData.benchType.get()) : 0;
+                            if (type == 0) {
+                                continue;
+                            }
+                            JsonArray keywords;
+                            for (std::uint32_t i = 0; i < furniture->numKeywords; ++i) {
+                                if (auto* keyword = furniture->keywords[i]) {
+                                    keywords.push_back(Json(std::string(keyword->GetFormEditorID())));
+                                }
+                            }
+                            out.push_back(JsonObject{ { "id", SkseTestKit::FormId(furniture->GetFormID()) }, { "name", furniture->GetName() },
+                                { "bench", type }, { "keywords", Json(std::move(keywords)) } });
+                        }
+                    }
+                    return JsonObject{ { "count", static_cast<double>(out.size()) }, { "benches", Json(std::move(out)) } };
+                });
+
+            SkseTestKit::AddCommand("asr.answer", "[button]",
+                "Answers Skyrim's open message box with the button of that text (Yes), as a click on it does (alchemy's \"Quit alchemy?\"); "
+                "the kit's keys and pad don't reach a message box",
+                [](Call& a_call) -> Json {
+                    auto*      box = RE::MessageBoxMenu::GetCurrentMessageBoxData();
+                    const auto text = a_call.Text("button", "Yes");
+                    if (!box) {
+                        throw Error("no message box open");
+                    }
+                    for (std::int32_t i = 0; i < static_cast<std::int32_t>(box->buttonText.size()); ++i) {
+                        if (_stricmp(box->buttonText[i].c_str(), text.c_str()) == 0) {
+                            const std::string body = box->bodyText.c_str();  // read first: answering closes the box
+                            RE::MessageBoxMenu::SelectOption(i);
+                            return JsonObject{ { "box", body }, { "button", text } };
+                        }
+                    }
+                    throw Error(std::format("the message box \"{}\" has no button {}", box->bodyText.c_str(), text));
+                });
+
+            SkseTestKit::AddCommand("asr.sit", "",
+                "Skyrim's player and furniture now: its sit state (0 normal, 1 to 4 getting on, seated, standing up), the furniture it "
+                "uses, who moves it (CJ, scripted, seated, dashing), whether CJ has it, Skyrim's open menus (asr.pose's) and its camera "
+                "state (firstPerson, animated for a crafting station's)",
+                [](Call&) -> Json {
+                    auto* player = RE::PlayerCharacter::GetSingleton();
+                    if (!player) {
+                        throw Error("no player yet");
+                    }
+                    auto*      state = player->AsActorState();
+                    const auto furniture = player->GetOccupiedFurniture().get();
+                    return JsonObject{ { "sitState", state ? static_cast<int>(state->GetSitSleepState()) : -1 },
+                        { "furniture", furniture ? Json(SkseTestKit::FormId(furniture->GetFormID())) : Json() },
+                        { "control", std::string(PlayerSync::DebugControl()) }, { "cj", PlayerSync::DebugOwned() },
+                        { "menus", Json(OpenMenus()) }, { "camera", CameraStateName() } };
+                });
+
             SkseTestKit::AddTask("asr.stealth", "[until] [crouch=<bool>] [aim=<seconds>]",
                 "CJ's knife stealth kill on his lock-on target, as a player does it. until=grab (crouched first with crouch=true, the right "
                 "button held aim (1.2) s, then the left one clicked) answers in the frame Skyrim takes the grab; until=stab in the frame of "
@@ -3239,6 +3449,49 @@ namespace AhShitRim::TestKit
                     };
                 });
 
+            // The form ids Wasted's temples and the guards' holds go by (protocol/cpp/wasted.h, wanted.h), as this game has
+            // them: each location's name and editor id, the player's location chain, the temple now, and MQ101.
+            SkseTestKit::AddCommand("asr.places", "",
+                "Every hold's and city's location Wasted and the wanted level go by: its form id, whether it's a location here, its name, the "
+                "temple and hold it maps to; the player's location chain, the temple Wasted would use now, and the Helgen intro quest",
+                [](Call&) -> Json {
+                    const auto describe = [](std::uint32_t a_id) -> JsonObject {
+                        auto*       location = RE::TESForm::LookupByID<RE::BGSLocation>(a_id);
+                        const auto* temple = Wasted::ForLocation(a_id);
+                        const auto* hold = Wanted::HoldAtLocation(a_id);
+                        return JsonObject{ { "id", std::format("{:08X}", a_id) }, { "found", location != nullptr },
+                            { "name", std::string(location && location->GetName() ? location->GetName() : "") },
+                            { "parent", location && location->parentLoc ? Json(std::format("{:08X}", location->parentLoc->GetFormID())) : Json(nullptr) },
+                            { "temple", std::string(temple ? temple->cell : "") }, { "hold", std::string(hold ? hold->name : "") } };
+                    };
+                    JsonArray holds;
+                    std::size_t missing = 0;
+                    for (const auto& hold : Wanted::kHolds) {
+                        for (const auto id : { hold.location, hold.city }) {
+                            auto entry = describe(id);
+                            missing += RE::TESForm::LookupByID<RE::BGSLocation>(id) ? 0 : 1;
+                            holds.push_back(std::move(entry));
+                        }
+                    }
+                    for (const auto& temple : Wasted::kTemples) {
+                        for (const auto id : temple.locations) {
+                            missing += id && !RE::TESForm::LookupByID<RE::BGSLocation>(id) ? 1 : 0;
+                        }
+                    }
+                    JsonArray chain;
+                    auto*     player = RE::PlayerCharacter::GetSingleton();
+                    for (auto* location = player ? player->GetCurrentLocation() : nullptr; location; location = location->parentLoc) {
+                        chain.push_back(describe(location->GetFormID()));
+                    }
+                    auto*       intro = RE::TESForm::LookupByID<RE::TESQuest>(0x0003372B);
+                    auto*       cell = player ? player->GetParentCell() : nullptr;
+                    return JsonObject{ { "locations", Json(std::move(holds)) }, { "missing", missing }, { "chain", Json(std::move(chain)) },
+                        { "temple", std::string(Vitals::DebugTempleCell()) }, { "cell", std::string(cell && cell->GetFormEditorID() ? cell->GetFormEditorID() : "") },
+                        { "introQuest", std::string(intro && intro->GetFormEditorID() ? intro->GetFormEditorID() : "") },
+                        { "introName", std::string(intro && intro->GetName() ? intro->GetName() : "") }, { "introRunning", Vitals::DebugUnbound() },
+                        { "wasted", Vitals::IsWasted() } };
+                });
+
             SkseTestKit::AddCommand("asr.judge", "<ref>", "What a kill of an actor by CJ would do, as Respawns judges it (nobody killed)", [](Call& a_call) -> Json {
                 auto* actor = SkseTestKit::FindRef(a_call.Text("ref"))->As<RE::Actor>();
                 if (!actor) {
@@ -3349,11 +3602,25 @@ namespace AhShitRim::TestKit
                 throw Error("no input device manager");
             }
             // The user event of the context on top (a menu's while one has the input: Escape is Cancel there, not Journal).
-            auto context = RE::ControlMap::InputContextID::kGameplay;
-            if (map && !map->GetRuntimeData().contextPriorityStack.empty()) {
-                context = map->GetRuntimeData().contextPriorityStack.back();
+            // While a menu has the input, of the first context from the top that maps the key: a crafting menu's cursor
+            // context on top maps nothing for Tab, its menu context below does. Not in play: a context below the top one
+            // gave Space an event that kept CJ from jumping (wait-key.json).
+            std::string_view name;
+            if (map) {
+                const auto& stack = map->GetRuntimeData().contextPriorityStack;
+                auto*       ui = RE::UI::GetSingleton();
+                const bool  menu = ui && (ui->GameIsPaused() || ui->IsMenuOpen(RE::CursorMenu::MENU_NAME));
+                for (std::uint32_t i = stack.size(); name.empty() && i-- > 0;) {
+                    name = map->GetUserEventName(a_dik, RE::INPUT_DEVICE::kKeyboard, stack[i]);
+                    if (!menu) {
+                        break;
+                    }
+                }
+                if (stack.empty()) {
+                    name = map->GetUserEventName(a_dik, RE::INPUT_DEVICE::kKeyboard, RE::ControlMap::InputContextID::kGameplay);
+                }
             }
-            const RE::BSFixedString user(map ? map->GetUserEventName(a_dik, RE::INPUT_DEVICE::kKeyboard, context) : std::string_view{});
+            const RE::BSFixedString user(name);
             const float held = a_held >= 0.0f ? a_held : a_down ? 0.0f : 0.1f;
             auto* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, user, a_dik, a_down ? 1.0f : 0.0f, held);
             if (!event) {

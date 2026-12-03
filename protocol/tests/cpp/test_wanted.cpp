@@ -739,11 +739,19 @@ TEST_CASE("the nine holds by crime faction, each with a guard to copy")
     REQUIRE(HoldOf(0x000267EA) != nullptr);
     CHECK(std::string(HoldOf(0x000267EA)->name) == "Whiterun");
     CHECK(HoldOf(0x00028849) == nullptr);  // CrimeFactionSons isn't a hold
+    REQUIRE(HoldAtLocation(0x00016772) != nullptr);  // WhiterunHoldLocation
+    CHECK(std::string(HoldAtLocation(0x00016772)->name) == "Whiterun");
+    CHECK(HoldAtLocation(0x00018A56) == HoldAtLocation(0x00016772));  // WhiterunLocation, its city
+    CHECK(std::string(HoldAtLocation(0x0001676C)->name) == "the Rift");
+    CHECK(HoldAtLocation(0x000130FF) == nullptr);  // TamrielLocation
+    CHECK(HoldAtLocation(0) == nullptr);
     for (const auto& hold : kHolds) {
         CHECK(hold.guard != 0);
         CHECK(hold.barracks != 0);
         CHECK(std::string(BarracksName(hold)) != "the barracks");
         CHECK(HoldOf(hold.faction) == &hold);
+        CHECK(HoldAtLocation(hold.location) == &hold);
+        CHECK(HoldAtLocation(hold.city) == &hold);
     }
 }
 

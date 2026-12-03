@@ -42,11 +42,12 @@ if ($Target -in 'all', 'skse') {
         Copy-WithPdb (Join-Path $RepoRoot "skse/build/$($Configuration.ToLower())/AhShitRim.dll") $plugins
     }
     $ini = Join-Path $plugins 'AhShitRim.ini'
-    # The key layout, the misc quests' odd jobs and the compass are the player's choice, and LookReset the plugin's own
+    # The key layout, the misc quests' odd jobs, the compass and Skyrim's text are the player's choice, and LookReset the plugin's own
     # record: what the ini already has stays.
     $layout = 'Modern'
     $miscPassed = '1'
     $compass = '0'
+    $restyle = '1'
     $lookReset = $null   # the plugin's own record that it moved Skyrim's look sliders to the middle once
     if (Test-Path $ini) {
         $kept = Select-String -Path $ini -Pattern '^\s*KeyLayout\s*=\s*(\S+)' | Select-Object -First 1
@@ -55,6 +56,8 @@ if ($Target -in 'all', 'skse') {
         if ($kept) { $miscPassed = $kept.Matches[0].Groups[1].Value }
         $kept = Select-String -Path $ini -Pattern '^\s*Compass\s*=\s*(\S+)' | Select-Object -First 1
         if ($kept) { $compass = $kept.Matches[0].Groups[1].Value }
+        $kept = Select-String -Path $ini -Pattern '^\s*RestyleSkyrimText\s*=\s*(\S+)' | Select-Object -First 1
+        if ($kept) { $restyle = $kept.Matches[0].Groups[1].Value }
         $kept = Select-String -Path $ini -Pattern '^\s*LookReset\s*=\s*(\S+)' | Select-Object -First 1
         if ($kept) { $lookReset = $kept.Matches[0].Groups[1].Value }
     }
@@ -63,8 +66,9 @@ if ($Target -in 'all', 'skse') {
         '[SanAndreas]', "Path=$(Get-RequiredSetting $config 'SaPath')", '',
         '[Input]', '; Modern (Shift sprints, Space jumps) or Classic (San Andreas''s own PC keys: Space sprints, Shift jumps)', "KeyLayout=$layout") + $lookLines + @('',
         '[Missions]', '; 1: a Miscellaneous quest done shows MISSION PASSED! with the jingle, as San Andreas''s odd jobs do; 0: Skyrim''s own', "MiscPassed=$miscPassed", '',
-        '[Hud]', '; 1 keeps Skyrim''s compass up beside San Andreas''s radar while CJ has the player', "Compass=$compass"))
-    Write-Host "Wrote $ini (KeyLayout=$layout, MiscPassed=$miscPassed, Compass=$compass)"
+        '[Hud]', '; 1 keeps Skyrim''s compass up beside San Andreas''s radar while CJ has the player', "Compass=$compass",
+        '; 1: Skyrim''s subtitles, location names, quest titles and notifications in San Andreas''s style and font while CJ has the player; 0: Skyrim''s own HUD and font, by Skyrim''s own subtitle settings', "RestyleSkyrimText=$restyle"))
+    Write-Host "Wrote $ini (KeyLayout=$layout, MiscPassed=$miscPassed, Compass=$compass, RestyleSkyrimText=$restyle)"
 
     # Sweetroll FM's tracks, the same layout as the release.
     $tracks = @(Get-ChildItem -ErrorAction SilentlyContinue (Join-Path $RepoRoot 'music/sweetrollfm/*.xwm'))

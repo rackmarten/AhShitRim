@@ -1,7 +1,11 @@
 #include "hud/SkyrimMessages.h"
 
+#include "Ini.h"
 #include "hud/SaHud.h"
 #include "hud_messages.h"
+#include "sa_letters.h"
+
+#include <atomic>
 
 namespace AhShitRim::SkyrimMessages
 {
@@ -24,6 +28,8 @@ namespace AhShitRim::SkyrimMessages
         } caught;
 
         bool wasOwned = false;
+
+        std::atomic<bool> restyled{ true };  // [Hud] RestyleSkyrimText
 
         std::string SettingText(const char* a_name)
         {
@@ -70,6 +76,19 @@ namespace AhShitRim::SkyrimMessages
             }
         }
         SKSE::log::info("skyrim messages: {} notification patterns from Skyrim's game settings ({} missing)", patterns.size(), missing);
+        restyled = Ini::Value("Hud", "RestyleSkyrimText") != "0";
+        SKSE::log::info("skyrim messages: Skyrim's text while CJ has the player: {} ([Hud] RestyleSkyrimText)",
+            restyled ? "in San Andreas's styles and font" : "Skyrim's own HUD and font, Skyrim's subtitle settings");
+    }
+
+    bool Restyled() { return restyled; }
+
+    std::string ForSaFont(std::string a_text) { return restyled ? std::move(a_text) : SaLetters::ForSaFont(a_text); }
+
+    void DebugRestyle(bool a_on)
+    {
+        restyled = a_on;
+        SKSE::log::info("skyrim messages: test: Skyrim's text {}", a_on ? "in San Andreas's styles and font" : "in Skyrim's own HUD and font");
     }
 
     bool OnHudMessage(const RE::HUDData& a_data, bool a_cjHasPlayer)
@@ -79,7 +98,22 @@ namespace AhShitRim::SkyrimMessages
         }
         const int        type = static_cast<int>(a_data.type.get());
         const std::string text = a_data.text.c_str() ? a_data.text.c_str() : "";
-        const auto       verdict = HudMessages::Classify(type, text, patterns);
+        const auto       classified = HudMessages::Classify(type, text, patterns);
+        const auto       verdict = HudMessages::ForSkyrimText(classified, restyled);
+        if (verdict.action != classified.action && (classified.action == HudMessages::Action::Help || classified.action == HudMessages::Action::ZoneName)) {
+            // [Hud] RestyleSkyrimText=0: Skyrim shows it in its own HUD and font (subtitles and quests are Conversation's
+            // and Missions', which decided before this)
+            SKSE::log::info("skyrim messages: \"{}\" (type {}) left to Skyrim ({})", text, type, verdict.rule);
+            std::scoped_lock guard(caught.lock);
+            caught.counts.kept++;
+            caught.counts.lastKept = text;
+            caught.counts.lastRule = verdict.rule;
+            if (classified.action == HudMessages::Action::ZoneName) {
+                caught.counts.zones++;  // still a location Skyrim named (asr.walk untilZone)
+                caught.counts.lastZone = HudMessages::ZoneText(text, discovered);
+            }
+            return false;
+        }
         switch (verdict.action) {
         case HudMessages::Action::Hide: {
             SKSE::log::info("skyrim messages: \"{}\" (type {}) hidden ({})", text, type, verdict.rule);
@@ -139,7 +173,7 @@ namespace AhShitRim::SkyrimMessages
         if (!a_owned) {
             return;
         }
-        if (here || (taken && zone.empty())) {
+        if (here || (taken && zone.empty() && restyled)) {
             zone = LocationName(RE::PlayerCharacter::GetSingleton());
             if (taken && !zone.empty()) {
                 SKSE::log::info("skyrim messages: CJ took the player in {}, San Andreas's zone name", zone);
