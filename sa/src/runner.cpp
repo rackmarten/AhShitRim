@@ -404,6 +404,7 @@ namespace AhShitRim::Runner
                 Tuning::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);
             }
             state.tuneCount = a_input.tuneCount;
+            Tuning::Update();
             state.haveSpawn = true;
             Audio::OnInput(a_input, Audio::HasRadio(Vehicles::Driven(a_ped)));
             const bool following = Scenes::OnInput(a_ped, a_input, owned);

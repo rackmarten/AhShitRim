@@ -212,6 +212,8 @@ namespace AhShitRim::Protocol
     inline constexpr std::uint8_t kTunePartOn = 3;    // the upgrade part (a San Andreas model id, 1000 to 1193) tuneArg as a 16-bit number goes on, replacing what sits in its place
     inline constexpr std::uint8_t kTunePartOff = 4;   // that part comes off
     inline constexpr std::uint8_t kTunePaintJobNone = 0xFF;
+    inline constexpr std::uint8_t kPaintJobsHydraulics = 0x80;  // PlayerState.paintJobs: the vehicle's handling takes hydraulics (not bHydraulicNone)
+    inline constexpr std::uint8_t kPaintJobsCount = 0x7F;       // and the rest of the byte is the paint job count
 
     inline constexpr std::uint8_t kSpawnAirborne = 0x1;  // InputState.spawnFlags: a plane comes flying, CJ at its controls (AIR + its name)
     inline constexpr std::uint8_t kCueMissionPassed = 1;  // InputState.cue (v24): San Andreas's mission passed tune (PLAY_MISSION_PASSED_TUNE 1)
@@ -295,7 +297,7 @@ namespace AhShitRim::Protocol
         std::uint16_t aimRadius;  // v13: the free-aim crosshair's size in thousandths (CPlayerPed::GetWeaponRadiusOnScreen: 200 steady, growing as he fires)
         std::uint16_t vehicleUpgrades[kUpgradeMax];  // v41: the upgrade parts on CJ's vehicle (CVehicle::m_anUpgrades, San Andreas model ids 1000 to 1193), 0 for an empty place; zero on foot
         std::uint8_t  paintJob;   // v41: its paint job (0 based), kTunePaintJobNone for none
-        std::uint8_t  paintJobs;  // v41: how many paint jobs its model has
+        std::uint8_t  paintJobs;  // v41: how many paint jobs its model has (low 7 bits); kPaintJobsHydraulics: its handling takes hydraulics
     };
 
     struct PlayerSlot

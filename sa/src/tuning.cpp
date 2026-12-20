@@ -22,6 +22,10 @@ namespace AhShitRim::Tuning
         constexpr int kFirstPart = 1000;  // veh_mods.ide's parts
         constexpr int kLastPart = 1193;
         constexpr int kLoaded = 1;        // LOADSTATE_LOADED
+        constexpr int kSettleFrames = 10;  // a colour or paint job step waits this many frames for another before the model is built again
+
+        CVehicle* pending = nullptr;  // a vehicle whose colour or paint job changed, its model not yet built again
+        int       idle = 0;
 
         CVehicleModelInfo* InfoOf(const CVehicle* a_vehicle)
         {
@@ -37,6 +41,9 @@ namespace AhShitRim::Tuning
         // of a model that takes wheels at all.
         bool Allowed(CVehicleModelInfo* a_info, int a_part)
         {
+            if (a_part == 1087) {
+                return true;  // hydraulics: carmods.dat lists none; the handling decides (PartOn)
+            }
             if (IsWheel(a_part)) {
                 return a_info->m_nWheelUpgradeClass != 0xFF;
             }
@@ -135,7 +142,21 @@ namespace AhShitRim::Tuning
             Log(std::format("tuning: request {} is not one San Andreas knows", a_kind));
             return;
         }
+        if (a_kind == Protocol::kTuneColour || a_kind == Protocol::kTunePaintJob) {
+            pending = vehicle;  // built once the steps stop
+            idle = 0;
+            return;
+        }
+        pending = nullptr;
         Vehicles::Rebuild(vehicle);
+    }
+
+    void Update()
+    {
+        if (pending && ++idle >= kSettleFrames) {
+            Vehicles::Rebuild(pending);  // a vehicle gone since matches no slot, and nothing is built
+            pending = nullptr;
+        }
     }
 
     void Fill(CVehicle* a_vehicle, Protocol::PlayerState& a_pose)
@@ -147,7 +168,8 @@ namespace AhShitRim::Tuning
         auto* info = InfoOf(a_vehicle);
         const int jobs = info ? info->GetNumRemaps() : 0;
         const int job = a_vehicle->GetRemapIndex();
-        a_pose.paintJobs = static_cast<std::uint8_t>(std::clamp(jobs, 0, 200));
+        a_pose.paintJobs = static_cast<std::uint8_t>(std::clamp(jobs, 0, static_cast<int>(Protocol::kPaintJobsCount)) |
+                                                     (a_vehicle->m_nHandlingFlags.bHydraulicNone ? 0 : Protocol::kPaintJobsHydraulics));
         a_pose.paintJob = job >= 0 && job < jobs ? static_cast<std::uint8_t>(job) : Protocol::kTunePaintJobNone;
     }
 }

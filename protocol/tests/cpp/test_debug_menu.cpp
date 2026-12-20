@@ -352,6 +352,25 @@ TEST_CASE("tuning: a car that takes nothing greys wheels and nitro; hydraulics a
     CHECK(page.rows[5].available);
 }
 
+TEST_CASE("tuning: hydraulics are greyed for a car whose handling takes none")
+{
+    Fixture f;
+    auto    car = InSultan();
+    car.hydraulics = false;
+    Seed(f, car);
+    Down(f.menu, car);
+    Tap(f.menu, car, kChoose);
+    const auto page = f.menu.Current(car);
+    CHECK(page.rows[4].name == "Hydraulics");
+    CHECK_FALSE(page.rows[4].available);
+    CHECK(page.rows[4].why == "This car can't take hydraulics.");
+    Down(f.menu, car);
+    Down(f.menu, car);
+    Down(f.menu, car);
+    Down(f.menu, car);
+    CHECK(Tap(f.menu, car, kChoose).event == Event::Refused);
+}
+
 TEST_CASE("getting out of the car under Tuning leaves the menu at its list")
 {
     Fixture f;
@@ -402,8 +421,9 @@ TEST_CASE("the context follows the pose")
     pose.vehicleColours[1] = 9;
     pose.vehicleUpgrades[2] = 1028;
     pose.paintJob = 1;
-    pose.paintJobs = 3;
+    pose.paintJobs = 3 | Protocol::kPaintJobsHydraulics;
     const auto context = ContextOf(&pose);
+    CHECK(context.hydraulics);
     CHECK(context.inVehicle);
     CHECK(context.kind == VehicleKinds::Kind::Car);
     CHECK(context.colours[1] == 9);

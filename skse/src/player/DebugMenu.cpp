@@ -24,6 +24,7 @@ namespace AhShitRim::DebugMenu
             std::string                  lastWhy;
             Protocol::PlayerState        pose{};
             bool                         haveContext = false;
+            float                        poseAge = 0.0f;  // seconds since a pose was read
         } state;
 
         std::vector<std::uint8_t> ReadFile(const std::filesystem::path& a_path)
@@ -131,7 +132,7 @@ namespace AhShitRim::DebugMenu
             return;
         }
         const char* choose = a_layout == Input::KeyLayout::Classic ? "Space" : "Shift";
-        state.help = a_pad ? "Left stick or d-pad to browse, left and right to change, A to choose, Y to go back."
+        state.help = a_pad ? "D-pad up and down to browse, left and right to change, A to choose, Y to go back."
                            : std::format("W/S to browse, A/D to change, E or {} to choose, F to go back.", choose);
         state.menu.Open();
         state.open = true;
@@ -153,7 +154,15 @@ namespace AhShitRim::DebugMenu
         if (!state.open) {
             return;
         }
-        const auto context = ContextOf(a_pose);
+        // One pose that didn't read (a torn read of the slot) isn't CJ getting out: the last good one stands for half a second.
+        if (a_pose) {
+            state.pose = *a_pose;
+            state.haveContext = true;
+            state.poseAge = 0.0f;
+        } else if ((state.poseAge += a_delta) > 0.5f) {
+            state.haveContext = false;
+        }
+        const auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
         const auto result = state.menu.Step(context, a_controls, a_delta);
         switch (result.event) {
         case Event::Close: Close(); return;
@@ -170,8 +179,6 @@ namespace AhShitRim::DebugMenu
         Draw(context);
         const auto why = state.menu.Why(context);
         SaHud::ShowPrompt(why.empty() ? state.help : why);  // the keys, or why the row can't be used, in the help box
-        state.pose = a_pose ? *a_pose : Protocol::PlayerState{};
-        state.haveContext = a_pose != nullptr;
     }
 
     DebugView DebugShow()

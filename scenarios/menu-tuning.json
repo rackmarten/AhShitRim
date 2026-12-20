@@ -4,7 +4,7 @@
 // 2 stepped with D, wheels, a spoiler and the 5x nitro each put on from their pages, read back from San Andreas's pose
 // (asr.tuning); shots of the menu and of the car from every side (orbit asr.vehicle:). CJ gets out, walks off and comes
 // back: the car still wears the same parts, and the shots of it match. On the pad: L3 and R3 together open the menu, the
-// d-pad browses, A chooses, the stick's sides change a colour in the car and Y goes back, then the chord closes it.
+// d-pad browses, A chooses, the d-pad's sides change a colour in the car and Y goes back, then the chord closes it.
 // The menu's rows are listed by asr.menu (a greyed row in brackets, the highlighted one with a '>'); goto puts the highlight on
 // a row by name where a hundred vehicles would take a hundred key presses.
 // scripts/skytest.ps1 run scenarios/menu-tuning.json (scenarios/README.md). Needs protocol v41.
@@ -152,7 +152,7 @@
     { "cmd": "pad", "buttons": "a", "seconds": 0.1 },
     { "cmd": "wait", "seconds": 0.4 },
     { "cmd": "asr.menu", "expect": ["title == Tuning", "depth == 1"] },
-    { "label": "the stick pushed right: the next colour", "cmd": "stick", "side": "left", "x": 1, "y": 0, "seconds": 0.15 },
+    { "label": "the d-pad pushed right: the next colour", "cmd": "pad", "buttons": "right", "seconds": 0.1 },
     { "cmd": "wait", "seconds": 1 },
     { "cmd": "asr.menu", "expect": ["title == Tuning"] },
     { "cmd": "screenshot", "name": "menu-pad" },

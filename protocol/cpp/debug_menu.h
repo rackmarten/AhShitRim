@@ -41,6 +41,7 @@ namespace AhShitRim::DebugMenu
         std::uint16_t      upgrades[Protocol::kUpgradeMax] = {};
         std::uint8_t       paintJob = Protocol::kTunePaintJobNone;
         std::uint8_t       paintJobs = 0;
+        bool               hydraulics = true;  // its handling takes them
 
         bool Wears(std::uint16_t a_part) const
         {
@@ -60,7 +61,8 @@ namespace AhShitRim::DebugMenu
             context.colours[1] = a_pose->vehicleColours[1];
             std::copy(std::begin(a_pose->vehicleUpgrades), std::end(a_pose->vehicleUpgrades), context.upgrades);
             context.paintJob = a_pose->paintJob;
-            context.paintJobs = a_pose->paintJobs;
+            context.paintJobs = a_pose->paintJobs & Protocol::kPaintJobsCount;
+            context.hydraulics = (a_pose->paintJobs & Protocol::kPaintJobsHydraulics) != 0;
         }
         return context;
     }
@@ -134,7 +136,7 @@ namespace AhShitRim::DebugMenu
         virtual std::string Name() const = 0;
         // Whether the section can work now; a_why says why not, for the help box.
         virtual bool Available(const Context& a_context, std::string& a_why) const = 0;
-        // The page at a_path (the children chosen under the section's row). An empty page closes back to the list.
+        // The page at a_path (the children chosen under the section's row).
         virtual Page Build(const Context& a_context, const std::vector<int>& a_path) const = 0;
     };
 
@@ -324,7 +326,8 @@ namespace AhShitRim::DebugMenu
                 } else {
                     page.rows.push_back(Unavailable("Wheels", "This car takes no other wheels."));
                 }
-                page.rows.push_back(Toggle("Hydraulics", Tuning::kHydraulics, a_context));
+                page.rows.push_back(a_context.hydraulics ? Toggle("Hydraulics", Tuning::kHydraulics, a_context) :
+                                                           Unavailable("Hydraulics", "This car can't take hydraulics."));
                 if (parts && (parts->nitro2x || parts->nitro5x || parts->nitro10x)) {
                     page.rows.push_back(Opens("Nitro", kNitro));
                 } else {

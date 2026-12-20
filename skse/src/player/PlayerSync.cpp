@@ -129,6 +129,8 @@ namespace AhShitRim::PlayerSync
             bool           shopActivate = false;  // E pressed while Ammu-Nation or the \ menu is open, for its next frame
             std::uint32_t  menuKey = Input::kDikBackslash;  // [Menu] Key: the \ menu's, a DirectInput scan code
             bool           padChord = false;      // L3 and R3 held together: the pad's way to the menu
+            bool           menuWasOpen = false;   // the \ menu was open at the last Publish
+            std::uint32_t  menuGate = 0;          // buttons held when it closed: kept from San Andreas until let go (F that closes it must not get CJ out)
             Knock::Down    down;                  // the player knocked down (ragdolled) in Skyrim, and for how long
             Knock::Skeleton skeleton;             // its skeleton left behind in its ragdoll after it's up again
             Scene::CraftingWatch crafting;        // the player on a crafting station with no crafting menu
@@ -386,6 +388,15 @@ namespace AhShitRim::PlayerSync
                 input.moveY = state.debugInput->moveY;
                 input.buttons |= state.debugInput->buttons;
             }
+            // The \ menu just closed: what is still held (F or Enter that went back out of it, L3 and R3) was for the menu, not CJ.
+            if (const bool open = DebugMenu::IsOpen(); state.menuWasOpen != open) {
+                if (!open) {
+                    state.menuGate = input.buttons;
+                }
+                state.menuWasOpen = open;
+            }
+            state.menuGate &= input.buttons;
+            input.buttons &= ~state.menuGate;
             input.handover = state.handover;
             input.heading = state.heading;
             input.anchor[0] = state.anchor.x;
@@ -1845,7 +1856,7 @@ namespace AhShitRim::PlayerSync
                     state.input.AddWheel(i < frame.nextSteps);  // weapons on foot, stations in a vehicle
                 }
             }
-            if (frame.insult && own) {
+            if (frame.insult && own && !state.pad.Held(Pad::kLeftThumb)) {  // R3 with L3 down is the menu's chord
                 state.input.AddInsult();
             }
             if (frame.activate && (!inVehicle || DebugMenu::IsOpen())) {
