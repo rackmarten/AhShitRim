@@ -79,6 +79,7 @@ namespace AhShitRim::Vehicles
                 CStreaming::RequestModel(model, 0x2 | 0x8);
                 CStreaming::LoadAllRequestedModels(false);
                 if (CStreaming::ms_aInfoForModel[model].m_nLoadState != 1) {
+                    Log(std::format("vehicle: the paint job's texture dictionary {} did not load, Skyrim's copy keeps its stock paint", txd));
                     return nullptr;
                 }
             }
