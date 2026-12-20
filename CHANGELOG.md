@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `asr.map`, a test kit command for drawing under Skyrim's world map: a picture (a flat test square, or San Andreas's radar map) at a place's world corners, drawn after the map's 3D scene and before its markers, cursor and bar, so it pans and zooms with the map and the markers stay clickable. It can also hold the map camera straight down (`asr.map camera pitch=90` before opening the map), slow the map's panning, list the map markers and move the map cursor to one, and puts all of it back when the map closes. Nothing changes for players: it's a groundwork check for a territory map, and nothing hooks the map until the command is used.
+
 ## [0.2.2] - 2026-12-03
 
 Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.

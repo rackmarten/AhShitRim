@@ -12,6 +12,7 @@
 #include "hud/Overlay.h"
 #include "hud/SaHud.h"
 #include "hud/SkyrimMessages.h"
+#include "hud/WorldMap.h"
 #include "input.h"
 #include "cheats.h"
 #include "link/LinkService.h"
@@ -1083,6 +1084,141 @@ namespace AhShitRim::TestKit
                     }
                     return JsonObject{ { "gas", (buttons & Protocol::kButtonAccelerate) != 0 }, { "brake", (buttons & Protocol::kButtonBrake) != 0 },
                         { "handbrake", (buttons & Protocol::kButtonHandbrake) != 0 }, { "steer", steer } };
+                });
+
+            SkseTestKit::AddCommand("asr.map", "[what] [name] [value]",
+                "The world map spike (a picture under the map's markers). what: state (default), open, close; quad [x= y= half= z= "
+                "marker=Whiterun] or radar draws it (after=true draws over the markers instead, grid= cells a side), off stops; "
+                "set <name> <value> overrides a setting until restore or the map closes; camera [pitch=] [min=] [max=] sets the "
+                "map camera's data (read as the map opens) until restore or the map closes; settings [match] lists them; markers "
+                "[match]; project x= y= z= (the map camera's screen pixels); cursor <marker> puts the menu cursor on a marker",
+                [](Call& a_call) -> Json {
+                    const auto what = a_call.Text("what", "state");
+                    const auto round = [](float a_value) { return std::round(a_value * 10.0f) / 10.0f; };
+                    if (what == "open" || what == "close") {
+                        if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+                            queue->AddMessage(RE::MapMenu::MENU_NAME, what == "open" ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
+                        }
+                        return JsonObject{ { what == "open" ? "opening" : "closing", true } };
+                    }
+                    if (what == "quad" || what == "radar" || what == "off") {
+                        WorldMap::Area area;
+                        if (what == "quad") {
+                            float x = 0, y = 0, z = 0;
+                            if (a_call.Has("x")) {
+                                x = static_cast<float>(a_call.Number("x"));
+                                y = static_cast<float>(a_call.Number("y"));
+                                z = static_cast<float>(a_call.Number("z", 0.0));
+                            } else {
+                                const auto markers = WorldMap::Markers(a_call.Text("marker", "Whiterun"));
+                                if (markers.empty()) {
+                                    throw Error("no such marker on the open map (give x= y=, or open the map first)");
+                                }
+                                x = markers.front().x;
+                                y = markers.front().y;
+                                z = static_cast<float>(a_call.Number("z", markers.front().z));
+                            }
+                            const auto half = static_cast<float>(a_call.Number("half", 6000.0));
+                            area = { x - half, y + half, x + half, y - half, z };
+                        } else {
+                            if (what == "radar") {
+                                std::uint32_t texture = 0;
+                                if (!SaHud::RadarMap(texture, area.left, area.top, area.right, area.bottom)) {
+                                    throw Error("no radar map (radar-map.png isn't loaded)");
+                                }
+                            }
+                            area.z = static_cast<float>(a_call.Number("z", 0.0));
+                        }
+                        WorldMap::SetPicture(what == "quad" ? WorldMap::Picture::Quad : what == "radar" ? WorldMap::Picture::Radar : WorldMap::Picture::Off, area,
+                            a_call.Flag("after", false), static_cast<int>(a_call.Number("grid", 16.0)));
+                        return JsonObject{ { "picture", what }, { "left", round(area.left) }, { "top", round(area.top) }, { "right", round(area.right) },
+                            { "bottom", round(area.bottom) }, { "z", round(area.z) } };
+                    }
+                    if (what == "set") {
+                        const auto now = WorldMap::Override(a_call.Text("name"), a_call.Text("value"));
+                        if (!now) {
+                            throw Error("the map isn't open, there's no such setting, or the value doesn't fit its type");
+                        }
+                        return JsonObject{ { "now", *now } };
+                    }
+                    if (what == "camera") {
+                        WorldMap::CameraData data;
+                        if (a_call.Has("pitch")) {
+                            data.pitch = static_cast<float>(a_call.Number("pitch"));
+                        }
+                        if (a_call.Has("min")) {
+                            data.minHeight = static_cast<float>(a_call.Number("min"));
+                        }
+                        if (a_call.Has("max")) {
+                            data.maxHeight = static_cast<float>(a_call.Number("max"));
+                        }
+                        const auto now = WorldMap::SetCameraData(data);
+                        if (!now) {
+                            throw Error("no worldspace (the map's, or the player's)");
+                        }
+                        return JsonObject{ { "now", *now } };
+                    }
+                    if (what == "restore") {
+                        WorldMap::Restore();
+                        return JsonObject{ { "restored", true } };
+                    }
+                    if (what == "settings") {
+                        JsonArray out;
+                        for (auto& line : WorldMap::Settings(a_call.Text("name", "Map"))) {
+                            out.push_back(line);
+                        }
+                        return JsonObject{ { "settings", out } };
+                    }
+                    if (what == "markers") {
+                        JsonArray out;
+                        for (const auto& marker : WorldMap::Markers(a_call.Text("name"))) {
+                            JsonObject entry{ { "name", marker.name }, { "x", round(marker.x) }, { "y", round(marker.y) }, { "z", round(marker.z) }, { "type", marker.type } };
+                            if (const auto at = WorldMap::Project(marker.x, marker.y, marker.z)) {
+                                entry.Set("screenX", round(at->x));
+                                entry.Set("screenY", round(at->y));
+                            }
+                            out.push_back(entry);
+                        }
+                        return JsonObject{ { "markers", out } };
+                    }
+                    if (what == "project") {
+                        const auto at = WorldMap::Project(static_cast<float>(a_call.Number("x")), static_cast<float>(a_call.Number("y")), static_cast<float>(a_call.Number("z", 0.0)));
+                        if (!at) {
+                            throw Error("the map isn't open, or the point is behind its camera");
+                        }
+                        return JsonObject{ { "x", round(at->x) }, { "y", round(at->y) }, { "depth", at->depth } };
+                    }
+                    if (what == "cursor") {
+                        const auto markers = WorldMap::Markers(a_call.Text("name"));
+                        auto*      cursor = RE::MenuCursor::GetSingleton();
+                        const auto at = markers.empty() ? std::nullopt : WorldMap::Project(markers.front().x, markers.front().y, markers.front().z);
+                        if (!cursor || !at) {
+                            throw Error("no such marker on the open map's screen");
+                        }
+                        cursor->GetRuntimeData().cursorPosX = at->x;
+                        cursor->GetRuntimeData().cursorPosY = at->y;
+                        return JsonObject{ { "marker", markers.front().name }, { "x", round(at->x) }, { "y", round(at->y) } };
+                    }
+                    if (what != "state") {
+                        throw Error("what is state, open, close, quad, radar, off, set, camera, restore, settings, markers, project or cursor");
+                    }
+                    const auto d = WorldMap::DebugState();
+                    JsonArray  overrides;
+                    for (auto& line : d.overrides) {
+                        overrides.push_back(line);
+                    }
+                    JsonObject out{ { "hooked", d.hooked }, { "open", d.open }, { "postDisplays", d.postDisplays }, { "preDisplays", d.preDisplays },
+                        { "drawn", d.drawn }, { "shapes", d.shapes }, { "cameraFound", d.cameraFound }, { "cameraIsWorldRoot", d.cameraIsWorldRoot },
+                        { "camera", JsonObject{ { "x", round(d.cameraX) }, { "y", round(d.cameraY) }, { "z", round(d.cameraZ) } } },
+                        { "forward", JsonObject{ { "x", d.forwardX }, { "y", d.forwardY }, { "z", d.forwardZ } } },
+                        { "state", d.state }, { "statePosition", JsonObject{ { "x", round(d.stateX) }, { "y", round(d.stateY) }, { "z", round(d.stateZ) } } },
+                        { "target", JsonObject{ { "width", d.targetWidth }, { "height", d.targetHeight }, { "format", d.targetFormat }, { "depth", d.targetDepth },
+                                        { "viewportWidth", d.viewportWidth }, { "viewportHeight", d.viewportHeight } } },
+                        { "overrides", overrides } };
+                    if (auto* cursor = RE::MenuCursor::GetSingleton()) {
+                        out.Set("cursor", JsonObject{ { "x", round(cursor->GetRuntimeData().cursorPosX) }, { "y", round(cursor->GetRuntimeData().cursorPosY) } });
+                    }
+                    return out;
                 });
 
             SkseTestKit::AddCommand("asr.cheat", "<code>", "Types a cheat code for CJ, as its letters (CPKTNWT blows up every vehicle)", [](Call& a_call) -> Json {
