@@ -168,7 +168,7 @@ namespace AhShitRim::DebugMenu
         case Event::Close: Close(); return;
         case Event::Act: Perform(result.action); break;
         case Event::Refused:
-            SaHud::ShowHelp(result.why, 3.0f);
+            // The help box already says why while the row is highlighted (Draw's prompt): nothing more to flash.
             SKSE::log::info("menu: a row refused: {}", result.why);
             break;
         default: break;

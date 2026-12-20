@@ -244,6 +244,20 @@ TEST_CASE("a held key repeats after a moment")
     CHECK(f.menu.Selected() == 2);
 }
 
+TEST_CASE("tuning: a long colour name is cut so it stays clear of the swatch")
+{
+    Fixture f;
+    f.palette = Tuning::ParsePalette("col\n0,0,0 # 0 diamond blue poly metallic\n245,245,245 # 1 white\nend\n");
+    auto car = InSultan();
+    car.colours[0] = 0;
+    Seed(f, car);
+    Down(f.menu, car);
+    CHECK(Tap(f.menu, car, kChoose).event == Event::Opened);
+    const auto page = f.menu.Current(car);
+    REQUIRE(!page.rows.empty());
+    CHECK(std::string(page.rows[0].name) == "Colour 1: diamond blue p");
+}
+
 TEST_CASE("tuning: colours step with left and right and choosing, wrapping round the palette")
 {
     Fixture f;

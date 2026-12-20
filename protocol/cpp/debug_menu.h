@@ -26,7 +26,7 @@
 
 namespace AhShitRim::DebugMenu
 {
-    inline constexpr std::size_t kVisibleRows = 12;  // a longer page scrolls
+    inline constexpr std::size_t kVisibleRows = 10;  // a longer page scrolls
     inline constexpr int         kNoChild = -1;
 
     // ---- What the menu knows of CJ ----
@@ -398,7 +398,11 @@ namespace AhShitRim::DebugMenu
             Row       row;
             row.name = std::string("Colour ") + std::to_string(a_which + 1);
             if (_palette && static_cast<std::size_t>(colour) < _palette->size() && !(*_palette)[colour].name.empty()) {
-                row.name += ": " + (*_palette)[colour].name;
+                // Cut to what fits left of the swatch: "diamond blue poly" would run into it.
+                row.name += ": " + (*_palette)[colour].name.substr(0, 14);
+                while (row.name.back() == ' ') {
+                    row.name.pop_back();
+                }
             }
             row.value = std::to_string(colour);
             row.stepper = true;

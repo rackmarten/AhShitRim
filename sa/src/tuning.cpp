@@ -60,11 +60,25 @@ namespace AhShitRim::Tuning
             return std::any_of(std::begin(a_vehicle->m_anUpgrades), std::end(a_vehicle->m_anUpgrades), [&](short a_worn) { return a_worn == a_part; });
         }
 
+        // Whether the part's model is in memory with its geometry: AddVehicleUpgrade makes an atomic from it and crashes on none.
+        bool Ready(int a_part)
+        {
+            auto* info = CModelInfo::GetModelInfo(a_part);
+            return info && CStreaming::ms_aInfoForModel[a_part].m_nLoadState == kLoaded && info->m_pRwObject;
+        }
+
+        // The part and, for a left or right one (side skirts, bumper halves), the one carmods.dat links to it: AddVehicleUpgrade
+        // puts both on and makes an atomic of each.
         bool Load(int a_part)
         {
+            // CVehicleModelInfo::ms_linkedUpgrades (0xB4E6D8) is declared by plugin-sdk but not linked: call the game's own (1.0 US).
+            const int other = plugin::CallMethodAndReturn<short, 0x4C74D0, void*, short>(reinterpret_cast<void*>(0xB4E6D8), static_cast<short>(a_part));
             CStreaming::RequestModel(a_part, 0x2 | 0x8);  // game required, keep in memory
+            if (other >= kFirstPart && other <= kLastPart) {
+                CStreaming::RequestModel(other, 0x2 | 0x8);
+            }
             CStreaming::LoadAllRequestedModels(false);
-            return CStreaming::ms_aInfoForModel[a_part].m_nLoadState == kLoaded;
+            return Ready(a_part) && !(other >= kFirstPart && other <= kLastPart && !Ready(other));
         }
 
         void PartOn(CVehicle* a_vehicle, CVehicleModelInfo* a_info, int a_part)
@@ -116,6 +130,7 @@ namespace AhShitRim::Tuning
         case Protocol::kTunePaintJob:
             if (a_arg[0] == Protocol::kTunePaintJobNone) {
                 vehicle->SetRemap(-1);
+                vehicle->m_nRemapTxd = -1;  // SetRemap(-1) does nothing while the game has taken no job yet (nothing drawn), and would leave a pending one
             } else if (a_arg[0] < info->GetNumRemaps()) {
                 vehicle->SetRemap(a_arg[0]);
             } else {
