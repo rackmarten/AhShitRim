@@ -17,6 +17,7 @@
 #include "link/LinkService.h"
 #include "player/Activation.h"
 #include "player/Arms.h"
+#include "player/DebugMenu.h"
 #include "player/Headlights.h"
 #include "player/LockOn.h"
 #include "player/Missions.h"
@@ -2368,6 +2369,61 @@ namespace AhShitRim::TestKit
                             { "driven", (vehicle.flags & Protocol::kBodyDriven) != 0 }, { "offset", Point(offset) },
                             { "distance", std::sqrt(offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]) }, { "health", vehicle.health } };
                     };
+                });
+
+            SkseTestKit::AddCommand("asr.tune", "<what> <value> [which=<1|2>]",
+                "Tunes the vehicle CJ drives as the \\ menu does (v41): what is colour <0..125> [which=1|2], paintjob <n|none>, on <part id> and off <part id> "
+                "(San Andreas upgrade model ids, 1000 to 1193). Answers with the upgrades and paint job San Andreas reports now",
+                [](Call& a_call) -> Json {
+                    RequireCj();
+                    const auto what = a_call.Text("what");
+                    const auto value = a_call.Text("value");
+                    const auto number = [&] { return static_cast<unsigned>(std::stoul(value, nullptr, 0)); };
+                    if (what == "colour") {
+                        PlayerSync::RequestTune(Protocol::kTuneColour, static_cast<std::uint8_t>(number()), a_call.Number("which", 1.0) == 2.0 ? 1 : 0);
+                    } else if (what == "paintjob") {
+                        PlayerSync::RequestTune(Protocol::kTunePaintJob, value == "none" ? Protocol::kTunePaintJobNone : static_cast<std::uint8_t>(number()));
+                    } else if (what == "on" || what == "off") {
+                        const auto part = number();
+                        PlayerSync::RequestTune(what == "on" ? Protocol::kTunePartOn : Protocol::kTunePartOff, static_cast<std::uint8_t>(part & 0xFF),
+                            static_cast<std::uint8_t>(part >> 8));
+                    } else {
+                        throw Error("asr.tune colour, paintjob, on or off");
+                    }
+                    return JsonObject{ { "asked", what + " " + value } };
+                });
+
+            SkseTestKit::AddCommand("asr.tuning", "",
+                "The tuning San Andreas reports for the vehicle CJ drives (v41): its colours, the upgrade parts it wears (San Andreas model ids), its "
+                "paint job (-1 none) and how many paint jobs its model has",
+                [](Call&) -> Json {
+                    RequireCj();
+                    const auto pose = CjPose();
+                    if (!pose || (pose->flags & Protocol::kPlayerInVehicle) == 0) {
+                        return JsonObject{ { "driving", false } };
+                    }
+                    JsonArray upgrades;
+                    for (const auto part : pose->vehicleUpgrades) {
+                        if (part) {
+                            upgrades.emplace_back(static_cast<double>(part));
+                        }
+                    }
+                    return JsonObject{ { "driving", true }, { "model", pose->vehicleModel }, { "colour1", pose->vehicleColours[0] }, { "colour2", pose->vehicleColours[1] },
+                        { "upgrades", std::move(upgrades) }, { "paintJob", pose->paintJob == Protocol::kTunePaintJobNone ? -1 : static_cast<int>(pose->paintJob) },
+                        { "paintJobs", pose->paintJobs } };
+                });
+
+            SkseTestKit::AddCommand("asr.menu", "",
+                "The \\ menu as it shows now: whether it is open, its page's title, each row (the highlighted one with a '>', a greyed one in brackets) and "
+                "the help box's reason for the highlighted row if it can't be used",
+                [](Call&) -> Json {
+                    const auto view = DebugMenu::DebugShow();
+                    JsonArray  rows;
+                    for (const auto& row : view.rows) {
+                        rows.emplace_back(row);
+                    }
+                    return JsonObject{ { "open", view.open }, { "title", view.title }, { "rows", std::move(rows) }, { "selected", view.selected },
+                        { "depth", view.depth }, { "why", view.help } };
                 });
 
             SkseTestKit::AddTask("asr.give", "<weapon> [ammo=<n>]",

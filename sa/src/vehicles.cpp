@@ -1239,6 +1239,16 @@ namespace AhShitRim::Vehicles
         }
     }
 
+    void Rebuild(CVehicle* a_vehicle)
+    {
+        for (int i = 0; i < static_cast<int>(Protocol::kVehicleMax); i++) {
+            if (Live(i) == a_vehicle) {
+                state.slots[i].model = 0;  // built again as it is now
+                state.slots[i].failed = false;
+            }
+        }
+    }
+
     void SetHydraulics(CPlayerPed* a_ped, bool a_on)
     {
         constexpr int kHydraulicsUpgrade = 1087;

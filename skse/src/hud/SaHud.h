@@ -70,6 +70,8 @@ namespace AhShitRim::SaHud
         bool        highlighted = false;
         bool        available = true;  // dark grey when not (too dear, or full)
         bool        owned = false;     // green: more of what CJ has
+        bool          hasSwatch = false;  // a box of this colour left of the price column (the \ menu's colour rows)
+        std::uint8_t  swatch[3] = {};
     };
     void ShowMenu(std::string a_title, std::vector<MenuRow> a_rows);
     void ClearText();                             // every text style, the fade and the bars off

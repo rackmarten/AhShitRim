@@ -468,7 +468,8 @@ int main(int argc, char** argv)
     failed += !gotOut;
 
     run(1.5, [] { return false; });
-    press(Input::kDikBackslash);
+    input.RequestSpawn(468);  // a Sanchez, as the \\ menu asks for it (v41: the key no longer spawns one)
+    run(0.3, [] { return false; });
     Protocol::BodyState bike{};
     const bool bikeSpawned = run(10.0, [&] { return vehicleIn(1, bike); });
     float bikeLow = 0.0f, bikeHigh = 0.0f;

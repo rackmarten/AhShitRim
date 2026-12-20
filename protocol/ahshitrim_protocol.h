@@ -18,7 +18,7 @@
 namespace AhShitRim::Protocol
 {
     inline constexpr std::uint32_t kMagic = 0x4D525341;  // "ASRM" in memory
-    inline constexpr std::uint32_t kProtocolVersion = 40;
+    inline constexpr std::uint32_t kProtocolVersion = 41;
 
     // Shared memory section, per Windows session. Whichever game starts first creates it.
     inline constexpr const wchar_t* kMappingName = L"Local\\AhShitRim.Link";
@@ -38,6 +38,9 @@ namespace AhShitRim::Protocol
 
     // Vehicles San Andreas keeps at once (v6): spawning another removes the oldest one CJ isn't in.
     inline constexpr std::uint32_t kVehicleMax = 4;
+
+    // The upgrade places on a San Andreas vehicle (CVehicle::m_anUpgrades, v41): the parts CJ's vehicle wears in the pose.
+    inline constexpr std::uint32_t kUpgradeMax = 15;
 
     // Weapon models San Andreas has in CJ's hands at once (v12): one per hand, a twin pistol draws the
     // same model in both.
@@ -198,8 +201,17 @@ namespace AhShitRim::Protocol
         std::uint8_t  throttle;          // v40: the pad's RT in a vehicle, 0..255 (San Andreas's analog Cross); 0 = the buttons say
         std::uint8_t  brake;             // v40: its LT, 0..255 (the analog Square); 0 = the buttons say
         std::int8_t   lean;              // v40: the left stick's up and down in a vehicle, -127..127, up (lean forward, nose down) positive; 0 = the buttons say
-        std::uint8_t  reserved4[5];
+        std::uint8_t  tuneCount;         // v41: counts tuning requests (the \ menu's); a new value has San Andreas do tuneKind to CJ's vehicle
+        std::uint8_t  tuneKind;          // v41: kTune*
+        std::uint8_t  tuneArg[2];        // v41: its arguments (protocol/cpp/tuning.h packs them): a colour or part, as bytes, little end first
+        std::uint8_t  reserved4;
     };
+
+    inline constexpr std::uint8_t kTuneColour = 1;    // InputState.tuneKind (v41): tuneArg[0] colour table index (0..125), tuneArg[1] which: 0 primary, 1 secondary
+    inline constexpr std::uint8_t kTunePaintJob = 2;  // tuneArg[0] the model's paint job (0 based), 0xFF none
+    inline constexpr std::uint8_t kTunePartOn = 3;    // the upgrade part (a San Andreas model id, 1000 to 1193) tuneArg as a 16-bit number goes on, replacing what sits in its place
+    inline constexpr std::uint8_t kTunePartOff = 4;   // that part comes off
+    inline constexpr std::uint8_t kTunePaintJobNone = 0xFF;
 
     inline constexpr std::uint8_t kSpawnAirborne = 0x1;  // InputState.spawnFlags: a plane comes flying, CJ at its controls (AIR + its name)
     inline constexpr std::uint8_t kCueMissionPassed = 1;  // InputState.cue (v24): San Andreas's mission passed tune (PLAY_MISSION_PASSED_TUNE 1)
@@ -281,6 +293,9 @@ namespace AhShitRim::Protocol
         WeaponEntry   loadout[kWeaponSlotCount];  // v12: San Andreas's weapons, one per slot
         std::uint16_t skills[kWeaponSkillCount];  // v13: San Andreas's weapon skill stats, 0..1000
         std::uint16_t aimRadius;  // v13: the free-aim crosshair's size in thousandths (CPlayerPed::GetWeaponRadiusOnScreen: 200 steady, growing as he fires)
+        std::uint16_t vehicleUpgrades[kUpgradeMax];  // v41: the upgrade parts on CJ's vehicle (CVehicle::m_anUpgrades, San Andreas model ids 1000 to 1193), 0 for an empty place; zero on foot
+        std::uint8_t  paintJob;   // v41: its paint job (0 based), kTunePaintJobNone for none
+        std::uint8_t  paintJobs;  // v41: how many paint jobs its model has
     };
 
     struct PlayerSlot
@@ -288,7 +303,7 @@ namespace AhShitRim::Protocol
         std::uint32_t seq;
         std::uint32_t reserved;
         PlayerState   value;
-        std::uint8_t  pad[48];  // v13: the audio slot follows on a 64-byte boundary
+        std::uint8_t  pad[16];  // v13: the audio slot follows on a 64-byte boundary (v41: the vehicle's tuning took 32 of its 48 bytes)
     };
 
     // Skyrim -> San Andreas, every Skyrim frame (v7): how loud San Andreas plays, from Skyrim's audio
@@ -858,6 +873,8 @@ namespace AhShitRim::Protocol
     static_assert(offsetof(InputState, cue) == 114);
     static_assert(offsetof(InputState, stealthKillCount) == 116);
     static_assert(offsetof(InputState, shopLeaveCount) == 122);
+    static_assert(offsetof(InputState, tuneCount) == 131);
+    static_assert(offsetof(InputState, tuneArg) == 133);
     static_assert(sizeof(InputSlot) == 144);
     static_assert(sizeof(WeaponEntry) == 8);
     static_assert(sizeof(WeaponCommand) == 8 + kWeaponSlotCount * sizeof(WeaponEntry) + 24);
@@ -887,7 +904,8 @@ namespace AhShitRim::Protocol
     static_assert(offsetof(EffectEvent, projectile) == 8);
     static_assert(offsetof(EffectEvent, at) == 12);
     static_assert(offsetof(EffectEvent, seconds) == 24);
-    static_assert(sizeof(PlayerState) == 248);
+    static_assert(sizeof(PlayerState) == 280);
+    static_assert(offsetof(PlayerState, vehicleUpgrades) == 248);
     static_assert(offsetof(PlayerState, offset) == 8);
     static_assert(offsetof(PlayerState, velocity) == 20);
     static_assert(offsetof(PlayerState, heading) == 32);
