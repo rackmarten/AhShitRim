@@ -2413,10 +2413,17 @@ namespace AhShitRim::TestKit
                         { "paintJobs", pose->paintJobs } };
                 });
 
-            SkseTestKit::AddCommand("asr.menu", "",
+            SkseTestKit::AddCommand("asr.menu", "[goto=<row>] [index=<n>]",
                 "The \\ menu as it shows now: whether it is open, its page's title, each row (the highlighted one with a '>', a greyed one in brackets) and "
-                "the help box's reason for the highlighted row if it can't be used",
-                [](Call&) -> Json {
+                "the help box's reason for the highlighted row if it can't be used. goto puts the highlight on the row of that name first (index: the nth "
+                "row from 0), as a player scrolling to it would",
+                [](Call& a_call) -> Json {
+                    const auto row = a_call.Text("goto", "");
+                    if (!row.empty() || a_call.Number("index", -1.0) >= 0.0) {
+                        if (!DebugMenu::DebugSelect(row, static_cast<std::size_t>((std::max)(0.0, a_call.Number("index", 0.0))))) {
+                            throw Error("the menu isn't open, or has no such row");
+                        }
+                    }
                     const auto view = DebugMenu::DebugShow();
                     JsonArray  rows;
                     for (const auto& row : view.rows) {

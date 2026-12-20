@@ -17,6 +17,7 @@ crash log in its last line and in `summary.json`'s `Fault`). Each run writes `re
 
 | File | What it checks | Rows | Time |
 |---|---|---|---|
+| `menu-tuning.json` | The `\` menu (v41), keyboard and pad: opened on foot (Tuning and Wardrobe greyed, the help box says why), a Sultan chosen from Vehicles, Cars, CJ in it; both colours, wheels, a spoiler and the 5x nitro put on from Tuning (read back from San Andreas's pose with `asr.tuning`), shots of the menu and of the Sultan from three sides; the parts still on after CJ walks off and gets back in; then the pad: L3 and R3 open it, the d-pad, A, the stick and Y work it | `asr.menu` rows, `asr.tuning` | about 4 min |
 | `hits.json` | Skyrim's attacks on CJ's vehicle (v31): CJ in a Sandking in Riverwood, a giant and two guards set on him for 90 s; the car takes the damage (`carLost > 0`, `scripts/hit-test.ps1` prints this run's `car hits:` lines). The car usually burns and blows up, and CJ is Wasted (and wakes at a temple). `scripts/hit-test.ps1` runs it | the car's and the player's health, in the car, wasted, busted, every 2 s | 100 s |
 | `bust.json` | The bust at the door (v31): two stars on CJ in a stopped Sandking; a guard runs to the driver's door and busts him (`busted == true`) | the same, for 60 s | 80 s |
 | `mission.json` | Quests as missions (v24): CJ's intro line, a quest's title (Bleak Falls Barrow, `MQ103`) and "mission passed" with its tune, first while CJ has the player, then while Skyrim has it; four screenshots with the HUD | | 33 s |

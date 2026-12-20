@@ -554,6 +554,15 @@ namespace AhShitRim::DebugMenu
             return section < _sections.size() ? _sections[section]->Build(a_context, path) : Page{};
         }
 
+        // Puts the highlight on row a_row of the page (kept inside it): for the test kit, which can't count down a page of a
+        // hundred vehicles the way a player scrolls.
+        void Select(std::size_t a_row)
+        {
+            if (!_levels.empty()) {
+                _levels.back().row = a_row;
+            }
+        }
+
         // The rows to draw: first and one past the last of a page of a_rows rows, the selection kept on the screen.
         std::pair<std::size_t, std::size_t> Visible(std::size_t a_rows) const
         {

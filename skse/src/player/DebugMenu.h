@@ -38,4 +38,6 @@ namespace AhShitRim::DebugMenu
         std::size_t              depth = 0;
     };
     DebugView DebugShow();
+    // The test kit: the highlight onto the row of this name (or, a_name empty, row a_index) of the page now. False if it isn't there.
+    bool DebugSelect(const std::string& a_name, std::size_t a_index);
 }

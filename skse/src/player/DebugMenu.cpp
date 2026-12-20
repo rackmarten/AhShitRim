@@ -197,4 +197,26 @@ namespace AhShitRim::DebugMenu
         view.depth = state.menu.Depth();
         return view;
     }
+
+    bool DebugSelect(const std::string& a_name, std::size_t a_index)
+    {
+        if (!state.open) {
+            return false;
+        }
+        const auto page = state.menu.Current(ContextOf(state.haveContext ? &state.pose : nullptr));
+        if (a_name.empty()) {
+            if (a_index >= page.rows.size()) {
+                return false;
+            }
+            state.menu.Select(a_index);
+            return true;
+        }
+        for (std::size_t i = 0; i < page.rows.size(); i++) {
+            if (page.rows[i].name == a_name || page.rows[i].name.starts_with(a_name + ":")) {
+                state.menu.Select(i);
+                return true;
+            }
+        }
+        return false;
+    }
 }
