@@ -14,7 +14,8 @@
       "expect": ["lines.length == 1", "lines.0 contains isn't running, or AhShitRim isn't loaded in it", "lines.0 contains Start AhShitRim.bat", "lines.0 contains docs/INSTALL.md"] },
     { "cmd": "wait", "seconds": 1 },
     { "cmd": "screenshot", "name": "f10-not-connected", "hud": true },
-    { "label": "the box closed", "cmd": "asr.menus", "close": true, "expect": "menus.length == 0" },
+    { "label": "Ok", "cmd": "asr.answer", "button": "Ok" },
+    { "label": "the box closed", "cmd": "wait", "until": "menus.length == 0", "for": "asr.pose", "timeout": 5 },
     { "label": "still Skyrim's player", "cmd": "asr.pose", "expect": "cj == false" }
   ]
 }
