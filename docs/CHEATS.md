@@ -2,7 +2,7 @@
 
 Type them while CJ has the player (F10), as in San Andreas: no console, just the letters (and the top row's digits), anywhere but in a menu. The help box top left says "Cheat activated", or "Cheat deactivated" when a toggle goes off. While CJ has the player M doesn't open Skyrim's map (codes have it in the middle); the map is in Tab's menu.
 
-San Andreas keeps only a key of each code (a checksum of its letters), so every spelling with the same key works, as it does in San Andreas: the "also" column has the best-known ones. San Andreas's toggles are off again after a load, as in San Andreas; NOMERCY stays on in the save.
+San Andreas keeps only a key of each code (a checksum of its letters), so every spelling with the same key works, as it does in San Andreas: the "also" column has the best-known ones. San Andreas's toggles are off again after a load, as in San Andreas; NOMERCY and GROVE4LIFE stay on in the save.
 
 ## Health and weapons
 
@@ -78,6 +78,7 @@ Matched by their letters as typed.
 | Code | What |
 |---|---|
 | NOMERCY | Toggle, kept in the save. Nobody but the player is essential any more, so anyone can die; typing it again gives back exactly the flags it took. **It can break quests**: quest givers, followers and anyone a quest still needs can die for good. Save before you try it. It notes people by form id, so changing your load order while it's on can give the flag back to the wrong person |
+| GROVE4LIFE | Toggle, kept in the save. The Grove Street homies (the ones following CJ and the ones standing about) can't die: Skyrim's damage to them is undone at once, as BAGUVIX does for CJ, so they can still be hit and stagger. Typed again they can die again. The help box says "Cheat activated" or "Cheat deactivated". It stays on after a load, and homies that were hurt while it was on are at full health when it goes off |
 | MINIGUN | A minigun with 500 rounds |
 | PAINT | The vehicle CJ is in gets new colours and is mended, as at a Pay 'n' Spray |
 | LOWRIDER | Hydraulics on the car CJ is in, or off it again if it has them. H raises and lowers the car; hold numpad 5 and press the numpad's arrows to bounce it |

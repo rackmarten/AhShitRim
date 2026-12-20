@@ -113,6 +113,8 @@ namespace AhShitRim::Homies
             Crew::AimOff    aimOff;         // where it is, off the target's chest
             RE::FormID      aimedAt = 0;    // the target it was taken for
             bool            rode = false;   // he rode with CJ last frame
+            bool            pooled = false; // GROVE4LIFE gave him its big health pool (Guard)
+            float           health = 1.0f;  // his health's share of the full, as last seen while he was loaded: a follower is remembered by it
             Crew::Straggler straggler;
             RE::ActorHandle target;
             bool            aiming = false, firing = false;
@@ -122,12 +124,7 @@ namespace AhShitRim::Homies
             RE::NiPoint3        drawnAt;
         };
 
-        struct Remembered
-        {
-            std::uint16_t model = 0;
-            std::uint8_t  weapon = 0;
-            float         health = 1.0f;
-        };
+        using Remembered = Crew::Remembered;
 
         struct Bound
         {
@@ -152,6 +149,7 @@ namespace AhShitRim::Homies
             Crew::Slots              slots;
             std::vector<Remembered>  remake;       // followers to make again behind CJ
             bool                     remakePending = false;
+            bool                     immortal = false;  // GROVE4LIFE: the homies can't die; kept in the co-save record
             std::vector<RE::FormID>  purge;        // a loaded save's homies, taken out once it has settled
             bool                     lookForLeftovers = false;
             unsigned                 leftoversTaken = 0;  // homies a save kept that nobody tracked (Leftover), taken out so far
@@ -430,6 +428,7 @@ namespace AhShitRim::Homies
             h.model = a_model;
             h.weapon = a_weapon;
             h.follower = a_follower;
+            h.health = (std::max)(0.05f, a_healthShare);
             h.burst = Crew::Burst(Roll(), state.fire);
             if (a_follower) {
                 actor->GetActorRuntimeData().boolBits.set(RE::Actor::BOOL_BITS::kPlayerTeammate);
@@ -463,17 +462,27 @@ namespace AhShitRim::Homies
             SKSE::log::info("homies: {:08X} goes ({})", a_homie.id, a_why);
         }
 
+        // A follower's health share: from his actor while it's loaded, else as last seen. The player moving far (fast travel)
+        // is only heard of once he's in the new place and the old cells are gone, and their actors with them.
+        float ShareOf(const Homie& a_homie, RE::Actor* a_actor)
+        {
+            if (!a_actor) {
+                return a_homie.health;
+            }
+            auto*       av = a_actor->AsActorValueOwner();
+            const float max = (std::max)(1.0f, av->GetPermanentActorValue(RE::ActorValue::kHealth));
+            return std::clamp(av->GetActorValue(RE::ActorValue::kHealth) / max, 0.05f, 1.0f);
+        }
+
         void LeaveAll(bool a_rememberFollowers, const char* a_why)
         {
-            if (a_rememberFollowers) {
-                state.remake.clear();
+            if (a_rememberFollowers && !state.remakePending) {
+                state.remake.clear();  // followers still owed from an earlier move or a load stay: nobody is about to name them again
             }
             for (auto& h : state.homies) {
                 auto* actor = Get(h);
-                if (a_rememberFollowers && h.follower && actor && !actor->IsDead()) {
-                    auto*       av = actor->AsActorValueOwner();
-                    const float max = (std::max)(1.0f, av->GetPermanentActorValue(RE::ActorValue::kHealth));
-                    state.remake.push_back({ h.model, h.weapon, std::clamp(av->GetActorValue(RE::ActorValue::kHealth) / max, 0.05f, 1.0f) });
+                if (a_rememberFollowers && h.follower && (!actor || !actor->IsDead())) {
+                    state.remake.push_back({ h.model, h.weapon, ShareOf(h, actor) });
                 }
                 Leave(h, a_why);
             }
@@ -1139,6 +1148,34 @@ namespace AhShitRim::Homies
             }
         }
 
+        // GROVE4LIFE: Skyrim's damage to a homie is undone every frame, as BAGUVIX does for the player (he can still be hit and
+        // stagger), and his health pool is a big one while it's on so that no single hit takes him from full to dead
+        // between two frames. Off again, he's back to [Crew] Health, at his full health.
+        void Guard(Homie& a_homie, RE::Actor* a_actor)
+        {
+            if (a_actor->IsDead()) {
+                return;
+            }
+            auto* av = a_actor->AsActorValueOwner();
+            if (state.immortal) {
+                if (!a_homie.pooled) {
+                    av->SetBaseActorValue(RE::ActorValue::kHealth, Crew::kImmortalHealth);
+                    a_homie.pooled = true;
+                }
+                const float max = a_actor->GetActorValueMax(RE::ActorValue::kHealth);
+                if (const float now = av->GetActorValue(RE::ActorValue::kHealth); now < max) {
+                    av->RestoreActorValue(RE::ActorValue::kHealth, max - now);
+                }
+            } else if (a_homie.pooled) {
+                av->SetBaseActorValue(RE::ActorValue::kHealth, state.health);
+                a_homie.pooled = false;
+                const float max = a_actor->GetActorValueMax(RE::ActorValue::kHealth);
+                if (const float now = av->GetActorValue(RE::ActorValue::kHealth); now < max) {
+                    av->RestoreActorValue(RE::ActorValue::kHealth, max - now);
+                }
+            }
+        }
+
         void Remake(RE::PlayerCharacter* a_player)
         {
             const auto feet = a_player->GetPosition();
@@ -1276,6 +1313,7 @@ namespace AhShitRim::Homies
                 continue;
             }
             const float distance = actor->GetPosition().GetDistance(cj) / Crew::kMeter;
+            Guard(h, actor);
             if (actor->IsDead()) {
                 if (h.deadFor < 0.0f) {
                     h.deadFor = 0.0f;
@@ -1291,6 +1329,7 @@ namespace AhShitRim::Homies
                     continue;
                 }
             } else if (h.follower) {
+                h.health = ShareOf(h, actor);
                 if (distance > Crew::kLostAfter) {
                     Leave(h, "lost");
                     it = state.homies.erase(it);
@@ -1496,6 +1535,14 @@ namespace AhShitRim::Homies
         LeaveAll(true, "the player moved");
         state.reanchorWait = 1.0f;  // once the new cell is in
     }
+
+    void SetImmortal(bool a_on)
+    {
+        state.immortal = a_on;
+        SKSE::log::info("homies: the homies {} (GROVE4LIFE), {} about", a_on ? "can't die" : "can die again", state.homies.size());
+    }
+
+    bool Immortal() { return state.immortal; }
 
     bool IsHomie(const RE::TESObjectREFR* a_ref)
     {
@@ -1810,46 +1857,28 @@ namespace AhShitRim::Homies
 
     void Save(SKSE::SerializationInterface* a_intfc)
     {
-        std::vector<std::uint8_t> bytes;
-        const auto put = [&](const void* a_p, std::size_t a_n) {
-            const auto* p = static_cast<const std::uint8_t*>(a_p);
-            bytes.insert(bytes.end(), p, p + a_n);
-        };
-        std::vector<Remembered> followers = state.remake;
-        std::vector<RE::FormID> ids;
+        Crew::Record record;
+        record.followers = state.remake;
         for (const auto& h : state.homies) {
-            ids.push_back(h.id);
+            record.ids.push_back(h.id);
             auto* actor = Get(h);
-            if (h.follower && actor && !actor->IsDead()) {
-                auto*       av = actor->AsActorValueOwner();
-                const float max = (std::max)(1.0f, av->GetPermanentActorValue(RE::ActorValue::kHealth));
-                followers.push_back({ h.model, h.weapon, std::clamp(av->GetActorValue(RE::ActorValue::kHealth) / max, 0.05f, 1.0f) });
+            if (h.follower && (!actor || !actor->IsDead())) {
+                record.followers.push_back({ h.model, h.weapon, ShareOf(h, actor) });
             }
         }
         for (const auto& l : state.leaving) {
             if (auto ref = l.get()) {
-                ids.push_back(ref->GetFormID());
+                record.ids.push_back(ref->GetFormID());
             }
         }
-        const auto followerCount = static_cast<std::uint32_t>(followers.size());
-        put(&followerCount, 4);
-        for (const auto& f : followers) {
-            const std::uint8_t pad = 0;
-            put(&f.model, 2);
-            put(&f.weapon, 1);
-            put(&pad, 1);
-            put(&f.health, 4);
-        }
-        const auto idCount = static_cast<std::uint32_t>(ids.size());
-        put(&idCount, 4);
-        for (const auto id : ids) {
-            put(&id, 4);
-        }
+        record.immortal = state.immortal;
+        const auto bytes = Crew::WriteRecord(record);
         if (!a_intfc->WriteRecord(kRecordType, kRecordVersion, bytes.data(), static_cast<std::uint32_t>(bytes.size()))) {
             SKSE::log::error("homies: the crew's co-save record could not be written");
             return;
         }
-        SKSE::log::info("homies: saved {} follower(s) and {} homie(s) to take out on load", followers.size(), ids.size());
+        SKSE::log::info("homies: saved {} follower(s) and {} homie(s) to take out on load, GROVE4LIFE {}", record.followers.size(), record.ids.size(),
+            record.immortal ? "on" : "off");
     }
 
     void Load(std::uint32_t a_version, const std::uint8_t* a_data, std::size_t a_size)
@@ -1860,44 +1889,20 @@ namespace AhShitRim::Homies
             SKSE::log::warn("homies: the crew's co-save record is version {}, not {}: ignored", a_version, kRecordVersion);
             return;
         }
-        std::size_t at = 0;
-        const auto  get = [&](void* a_p, std::size_t a_n) {
-            if (at + a_n > a_size) {
-                return false;
-            }
-            std::memcpy(a_p, a_data + at, a_n);
-            at += a_n;
-            return true;
-        };
-        std::uint32_t count = 0;
-        if (!get(&count, 4) || count > 64) {
+        Crew::Record record;
+        if (!Crew::ReadRecord(a_data, a_size, record)) {
+            state.remake = record.followers;  // as far as it read
             return;
         }
-        for (std::uint32_t i = 0; i < count; i++) {
-            Remembered r;
-            std::uint8_t pad = 0;
-            if (!get(&r.model, 2) || !get(&r.weapon, 1) || !get(&pad, 1) || !get(&r.health, 4)) {
-                return;
-            }
-            if (std::find(Crew::kModels.begin(), Crew::kModels.end(), r.model) != Crew::kModels.end()) {
-                state.remake.push_back(r);
-            }
-        }
-        std::uint32_t ids = 0;
-        if (get(&ids, 4) && ids <= 4096) {
-            for (std::uint32_t i = 0; i < ids; i++) {
-                RE::FormID id = 0;
-                if (!get(&id, 4)) {
-                    break;
-                }
-                state.purge.push_back(id);
-            }
-        }
+        state.remake = record.followers;
+        state.purge.assign(record.ids.begin(), record.ids.end());
+        state.immortal = record.immortal;
         state.lookForLeftovers = true;
         state.settle = 0.0f;
         state.remakePending = !state.remake.empty();
         state.reanchorWait = 1.0f;
-        SKSE::log::info("homies: loaded {} follower(s), {} homie(s) of the save to take out once it settles", state.remake.size(), state.purge.size());
+        SKSE::log::info("homies: loaded {} follower(s), {} homie(s) of the save to take out once it settles, GROVE4LIFE {}", state.remake.size(),
+            state.purge.size(), state.immortal ? "on" : "off");
     }
 
     void Revert()
@@ -1911,6 +1916,7 @@ namespace AhShitRim::Homies
         state.slots.Clear();
         state.remake.clear();
         state.remakePending = false;
+        state.immortal = false;  // the loaded game's own says (Load)
         state.purge.clear();
         state.lookForLeftovers = false;
         state.leaving.clear();

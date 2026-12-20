@@ -50,6 +50,10 @@ namespace AhShitRim::Homies
     bool        IsHomie(const RE::TESObjectREFR* a_ref);
     RE::Actor*  ActorOf(std::uint32_t a_slot);
 
+    // GROVE4LIFE: whether the homies (the crew and the ones standing about) can't die. Kept in the co-save record.
+    void SetImmortal(bool a_on);
+    bool Immortal();
+
     // How much of the damage CJ's shot would do a homie's does ([Crew] DamageFactor), on top of the difficulty's.
     float DamageFactor();
 

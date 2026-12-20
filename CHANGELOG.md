@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `GROVE4LIFE` makes the Grove Street homies immortal: a cheat code that toggles (typed again they can die again), for the ones following CJ and the ones standing about. Skyrim's damage to them is undone at once, as BAGUVIX does for CJ, so they can still be hit and stagger, and a hit as big as a giant's club leaves them standing too. Like NOMERCY it stays on in the save. The help box says "Cheat activated" or "Cheat deactivated". Listed in `docs/CHEATS.md`.
+- A test kit check for the crew on fast travel and for GROVE4LIFE (`scenarios/crew-fast-travel.json`): two homies follow CJ through far moves (the stables to Riverwood, an inn's inside to the stables) and are back behind him each time; with GROVE4LIFE on nobody of the crew dies in a fight or from a blow far over their health, and with it off the same blow kills one. `asr.damage` takes health off an actor (or a follower) as Skyrim's damage does, and `asr.crewstats` says whether GROVE4LIFE is on.
+
+### Fixed
+
+- The Grove Street homies stayed behind when CJ fast travelled on the map (reported on Discord) or was moved far by the game: they were left where they stood and nobody came along. The game moves the player first and the old cells, and the homies in them, are gone before AhShitRim hears of it, so it had no follower to take along. It now remembers each follower's health while he is about, and makes them again behind CJ in the new place, as for a load door. A second move before they were made again no longer loses them either.
+
 ## [0.2.2] - 2026-12-03
 
 Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.

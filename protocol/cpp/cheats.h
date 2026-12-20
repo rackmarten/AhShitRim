@@ -9,7 +9,7 @@
 // It runs on Skyrim's side, which has the keys; San Andreas only hears what a finished code does. M, Skyrim's
 // map key, is a letter like any other while CJ has the player (Input::OpensSkyrimMenu).
 //
-// AhShitRim's own codes (NOMERCY, MINIGUN, PAINT, LOWRIDER) and every vehicle typed by its model name from San
+// AhShitRim's own codes (NOMERCY, GROVE4LIFE, MINIGUN, PAINT, LOWRIDER) and every vehicle typed by its model name from San
 // Andreas's vehicles.ide (SANCHEZ, HYDRA, MAVERICK: ParseVehicleNames, Typist::SetVehicleNames) match by their
 // letters instead, from 3 long, and digits count (NRG500). A plane's name right after AIR (AIRAT400, AIRHYDRA) spawns
 // it flying instead (air_spawn.h): the name is the shortest run that matches, so it's the three letters before it that
@@ -124,6 +124,7 @@ namespace AhShitRim::Cheats
         SaOnce,     // San Andreas's own one-shot cheat (fat, muscle, blow up the vehicles)
         Suicide,    // the player's health gone: Wasted
         NoMercy,    // ours: nobody is essential (protocol/cpp/mercy.h), kept in the save
+        GroveLife,  // ours: the Grove Street homies can't die (Homies), kept in the crew's co-save record
         Weapon,     // ours: one weapon (WeaponCommand GiveWeapon, argument its type, kWeaponAmmo rounds)
         Respray,    // ours: CJ's vehicle in new colours and mended, as a Pay 'n' Spray does (San Andreas's part)
         Hydraulics, // ours: San Andreas's hydraulics (its upgrade 1087) on the car CJ is in, or off it if it has them
@@ -140,7 +141,7 @@ namespace AhShitRim::Cheats
     // Whether typing it again turns it off (San Andreas's CHEAT8, "Cheat deactivated").
     constexpr bool Toggles(Kind a_kind)
     {
-        return a_kind == Kind::Invincible || a_kind == Kind::SaToggle || a_kind == Kind::NoMercy || a_kind == Kind::NeverWanted;
+        return a_kind == Kind::Invincible || a_kind == Kind::SaToggle || a_kind == Kind::NoMercy || a_kind == Kind::GroveLife || a_kind == Kind::NeverWanted;
     }
 
     // Whether San Andreas gets a Cheat command for it.
@@ -205,6 +206,7 @@ namespace AhShitRim::Cheats
         { "LJSPQK", Kind::Wanted, SaCheat::SixStars, 2, "six wanted stars" },
         { "ASNAEB", Kind::Wanted, SaCheat::WantedClear, 0, "no wanted stars" },
         { "NOMERCY", Kind::NoMercy, SaCheat::None, 0, "nobody is essential (can break quests)" },
+        { "GROVE4LIFE", Kind::GroveLife, SaCheat::None, 0, "the Grove Street homies can't die" },
         { "MINIGUN", Kind::Weapon, SaCheat::None, 38, "a minigun" },
         { "PAINT", Kind::Respray, SaCheat::None, 0, "CJ's vehicle resprayed and mended" },
         { "LOWRIDER", Kind::Hydraulics, SaCheat::None, 0, "hydraulics on or off the car CJ is in" },

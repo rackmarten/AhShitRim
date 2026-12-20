@@ -1405,6 +1405,40 @@ namespace AhShitRim::TestKit
                     return JsonObject{ { "ref", SkseTestKit::FormId(hurt->GetFormID()) }, { "dead", hurt->IsDead() } };
                 });
 
+            SkseTestKit::AddCommand("asr.damage", "<amount> [ref=<ref>] [follower=<n>]",
+                "Takes amount off an actor's health (ref) as Skyrim's own damage does (DamageActorValue: no attacker, no hit), and answers with what "
+                "is left. follower=<n> takes it off the nth (from 0, lowest form id first) of CJ's crew following him",
+                [](Call& a_call) -> Json {
+                    RE::Actor* actor = nullptr;
+                    if (a_call.Has("follower")) {
+                        std::vector<RE::Actor*> crew;
+                        if (auto* processes = RE::ProcessLists::GetSingleton()) {
+                            for (auto& handle : processes->highActorHandles) {
+                                auto found = handle.get();
+                                if (found && Homies::IsHomie(found.get()) && found->IsPlayerTeammate() && !found->IsDead()) {
+                                    crew.push_back(found.get());
+                                }
+                            }
+                        }
+                        std::sort(crew.begin(), crew.end(), [](const RE::Actor* x, const RE::Actor* y) { return x->GetFormID() < y->GetFormID(); });
+                        const auto n = static_cast<std::size_t>(a_call.Number("follower"));
+                        if (n >= crew.size()) {
+                            throw Error(std::format("{} follow CJ: no follower {}", crew.size(), n));
+                        }
+                        actor = crew[n];
+                    } else {
+                        auto* ref = SkseTestKit::FindRef(a_call.Text("ref"));
+                        actor = ref ? ref->As<RE::Actor>() : nullptr;
+                    }
+                    if (!actor) {
+                        throw Error("ref is an actor");
+                    }
+                    auto* values = actor->AsActorValueOwner();
+                    values->DamageActorValue(RE::ActorValue::kHealth, static_cast<float>(a_call.Number("amount")));
+                    return JsonObject{ { "ref", SkseTestKit::FormId(actor->GetFormID()) }, { "health", Round(values->GetActorValue(RE::ActorValue::kHealth), 1.0) },
+                        { "dead", actor->IsDead() } };
+                });
+
             SkseTestKit::AddCommand("asr.stray", "[metres]",
                 "Puts CJ's first follower metres (70) behind the player, as a car ride or a sprint leaves one: the regroup should bring him "
                 "back near CJ, and he walks up. Answers with how far he was put",
@@ -1489,7 +1523,7 @@ namespace AhShitRim::TestKit
                         { "gearStripped", stats.gearStripped }, { "drawnFrames", stats.drawnFrames }, { "fistsFrames", stats.fistsFrames },
                         { "unwaited", stats.unwaited }, { "shots", stats.shots }, { "hits", stats.hits },
                         { "hitShare", stats.shots ? Round(static_cast<double>(stats.hits) / stats.shots, 0.01) : 0.0 }, { "targetedDead", dead }, { "targeted", std::move(targeted) }, { "following", Homies::DebugCount(true) },
-                        { "about", Homies::DebugCount(false) } };
+                        { "about", Homies::DebugCount(false) }, { "immortal", Homies::Immortal() } };
                 });
 
             SkseTestKit::AddCommand("asr.crewleft", "[metres=<m>] [make=<bool>]",
