@@ -35,6 +35,7 @@
 #include "player/Police.h"
 #include "player/GunRewards.h"
 #include "player/Respawns.h"
+#include "player/Turf.h"
 #include "player/LockOn.h"
 #include "player/Looting.h"
 #include "player/Missions.h"
@@ -1531,6 +1532,7 @@ namespace AhShitRim::PlayerSync
                 Homies::Sweep(a_delta);
                 GunRewards::Update();
                 Respawns::Update(state.owned, a_delta);
+                Turf::Update(state.owned, a_delta);
                 if (a_delta > 0.0f) {
                     // A quest's title or its mission passed, CJ's intro line: San Andreas plays the sound, whoever has the player.
                     if (const auto cue = Missions::Update(a_delta)) {
@@ -2184,6 +2186,7 @@ namespace AhShitRim::PlayerSync
         Projectiles::OnDataLoaded();
         GunRewards::OnDataLoaded();
         Respawns::OnDataLoaded();
+        Turf::OnDataLoaded();
         Missions::OnDataLoaded();
         Shouting::OnDataLoaded();
         Riders::OnDataLoaded();
@@ -2206,6 +2209,7 @@ namespace AhShitRim::PlayerSync
         state.resumePending = false;
         GunRewards::OnGameLoad();
         Respawns::OnGameLoad();
+        Turf::OnGameLoad();
         Missions::OnGameLoad();
         Release("game loading", true);
         CheatCodes::OnGameLoad();

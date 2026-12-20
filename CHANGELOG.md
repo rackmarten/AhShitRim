@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The Grove Street crew, part two: turf. Skyrim is cut into squares about 700 m across (12 by 12 cells), and every square with a cave, mine, fort, camp or crypt Skyrim can mark cleared is a zone Grove Street can take (39 in vanilla Skyrim and Dawnguard; dragon lairs and the Civil War's forts are left out). Clear one such place while CJ has the player and Grove Street takes its whole zone: the help box says "Grove Street took Embershard Mine." and the square is painted translucent Grove Street green on the radar. Places the Dragonborn cleared before don't count, and clearing more places in a zone Grove Street holds adds homies, not zones. Four homies stand at the entrance of each place Grove Street holds, filling out of view as CJ comes within 110 m and recruitable with G like the ones at the holds (the crew's size still comes from the Thane titles); `[Crew] TurfHomies` in `AhShitRim.ini` sets how many (4, at most 15). A held place never resets: Skyrim doesn't refill it with bandits or draugr while Grove Street holds it. The turf is kept in the co-save (record `ASGT`), along with who each place belonged to (the kinds that died there), for the counter-attacks to come.
+- A test kit check for turf (`scenarios/turf.json`): CJ clears Embershard Mine, Grove Street takes its zone with the help text and a square on the radar, the homies come at the mine's entrance, the turf comes back after a save and load, and the mine is still cleared after 31 days. `asr.turf` reports the turf and a place, takes one, wipes the turf and moves the days on. Game-free tests for the zones, what can be taken, taking a zone, whose a place was, the co-save record and the green square on the round radar.
+
 ## [0.2.2] - 2026-12-03
 
 Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.
