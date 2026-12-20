@@ -152,3 +152,44 @@ TEST_CASE("the Dragonborn's voice topics are Skyrim.esm's four VoicePowers topic
     CHECK(ids.size() == 4);
     CHECK(ids.count(0x013E01) == 1);  // Shout01a, the first word
 }
+
+TEST_CASE("every shout of the game has exactly one line of its own, and says it for any word count")
+{
+    for (std::size_t s = 0; s < kShouts.size(); ++s) {
+        int picks = 0;
+        for (const auto& pick : VoiceLines::kShoutPicks) {
+            picks += pick.shout == kShouts[s].key ? 1 : 0;
+        }
+        INFO(std::string(kShouts[s].key));
+        CHECK(picks == 1);
+    }
+    CHECK(VoiceLines::kShoutPicks.size() == kShouts.size());
+
+    // The same line each time, not a deck of them: 40 releases of each shout at each word count.
+    Voice voice(VoiceLines::kShoutPicks, VoiceLines::kShoutGeneric, 12345);
+    for (const auto& pick : VoiceLines::kShoutPicks) {
+        const int shout = Find(pick.shout);
+        for (int words = 1; words <= kMaxWords; ++words) {
+            INFO(std::string(pick.shout));
+            CHECK(voice.PoolWords(shout, words) == pick.words);
+            for (int i = 0; i < 40; ++i) {
+                const auto line = voice.For(shout, words).Next();
+                CHECK(line.bank == pick.line.bank);
+                CHECK(line.sound == pick.line.sound);
+            }
+        }
+    }
+}
+
+TEST_CASE("a shout nobody mapped (a mod's) keeps the random generic line")
+{
+    Voice voice(VoiceLines::kShoutPicks, VoiceLines::kShoutGeneric, 7);
+    CHECK(voice.PoolWords(-1, 1) == 0);
+    std::set<std::pair<int, int>> seen;
+    for (int i = 0; i < 200; ++i) {
+        const auto line = voice.For(-1, 1 + i % kMaxWords).Next();
+        CHECK(In(VoiceLines::kShoutGeneric, line));
+        seen.insert({ line.bank, line.sound });
+    }
+    CHECK(seen.size() > 1);
+}

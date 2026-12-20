@@ -52,11 +52,14 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <regex>
 #include <vector>
 
 namespace AhShitRim::TestKit
@@ -73,6 +76,31 @@ namespace AhShitRim::TestKit
         bool g_cj = false;
         int  g_wait = 0;  // frames until the next try at the handover
         std::optional<std::uint32_t> g_spawned;  // the slot asr.spawn found last, for the asr.vehicle target
+
+        // San Andreas's log (scripts/AhShitRim.log beside its exe): the link's header names its process and the exe's
+        // folder is where the .asi writes it. Empty while San Andreas isn't attached or can't be asked.
+        std::filesystem::path SaLogPath()
+        {
+            const HANDLE mapping = ::OpenFileMappingW(FILE_MAP_READ, FALSE, Protocol::kMappingName);
+            if (!mapping) {
+                return {};
+            }
+            std::uint32_t pid = 0;
+            if (const void* view = ::MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(Protocol::LinkHeader))) {
+                pid = static_cast<const Protocol::LinkHeader*>(view)->peers[static_cast<std::uint32_t>(Protocol::Side::SanAndreas)].pid;
+                ::UnmapViewOfFile(view);
+            }
+            ::CloseHandle(mapping);
+            const HANDLE process = pid ? ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+            if (!process) {
+                return {};
+            }
+            wchar_t buffer[MAX_PATH * 2] = {};
+            DWORD   size = static_cast<DWORD>(std::size(buffer));
+            const bool ok = ::QueryFullProcessImageNameW(process, 0, buffer, &size) != 0;
+            ::CloseHandle(process);
+            return ok ? std::filesystem::path(buffer).parent_path() / "scripts" / "AhShitRim.log" : std::filesystem::path{};
+        }
 
         // A console command, on a_ref as if it were selected when given.
         void RunConsole(const std::string& a_command, RE::TESObjectREFR* a_ref = nullptr)
@@ -1988,6 +2016,44 @@ namespace AhShitRim::TestKit
                         }
                         return JsonObject{ { "menus", Json(std::move(open)) } };
                     };
+                });
+
+            SkseTestKit::AddCommand("asr.salog", "[lines] [match=<regex>]",
+                "The last lines (default 20) of San Andreas's AhShitRim.log, only those matching when match= is given, as the kit's log does for Skyrim's; "
+                "for what only San Andreas says (the line CJ has said: 'scenes: CJ shouts (...), bank 700 sound 63')",
+                [](Call& a_call) -> Json {
+                    const auto path = SaLogPath();
+                    if (path.empty()) {
+                        throw Error("San Andreas isn't attached to the link: no log to read");
+                    }
+                    std::ifstream in(path, std::ios::binary);
+                    if (!in) {
+                        throw Error(std::format("can't read {}", path.string()));
+                    }
+                    std::vector<std::string> lines;
+                    for (std::string line; std::getline(in, line);) {
+                        if (!line.empty() && line.back() == '\r') {
+                            line.pop_back();
+                        }
+                        lines.push_back(std::move(line));
+                    }
+                    const auto count = static_cast<std::size_t>((std::max)(1.0, a_call.Number("lines", 20.0)));
+                    std::optional<std::regex> pattern;
+                    if (a_call.Has("match")) {
+                        try {
+                            pattern = std::regex(a_call.Text("match"), std::regex::ECMAScript);
+                        } catch (const std::regex_error& e) {
+                            throw Error(std::format("bad match regex: {}", e.what()));
+                        }
+                    }
+                    JsonArray out;
+                    for (auto it = lines.rbegin(); it != lines.rend() && out.size() < count; ++it) {
+                        if (!pattern || std::regex_search(*it, *pattern)) {
+                            out.emplace_back(*it);
+                        }
+                    }
+                    std::ranges::reverse(out);
+                    return JsonObject{ { "file", path.string() }, { "lines", Json(std::move(out)) } };
                 });
 
             SkseTestKit::AddCommand("asr.equipshout", "<form>",

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Each of Skyrim's shouts now has its own line for CJ, the same one every time: Unrelenting Force, Whirlwind Sprint, Fire Breath, Frost Breath, Become Ethereal, Dragonrend, Clear Skies, Throw Voice and the rest of the 27 in Skyrim, Dawnguard and Dragonborn each get one San Andreas line picked to fit them, however many words you charge. Before, CJ yelled a random one of his angry lines for any shout. A shout from a mod keeps the random line. Swap any of them in the voice picker.
+
+### Added
+
+- A test kit check for it (`scenarios/shout-lines.json`): Unrelenting Force let out twice, once with one word and once with three, and CJ says the same line both times. The new `asr.salog` reads San Andreas's own log from a scenario.
+
 ## [0.2.2] - 2026-12-03
 
 Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.

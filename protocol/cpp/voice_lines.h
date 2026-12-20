@@ -199,10 +199,40 @@ namespace AhShitRim::VoiceLines
     // --- end of dialogue picks ---
 
     // CJ's Thu'um (protocol/cpp/thuum.h): his lines for each shout and word count, from the picker's
-    // shout columns, and the generic pool any shout without picks falls back to. With none picked the
-    // generic pool holds his angry fight lines (AG, AG2, AR, AR2 FIGHT; apply.mjs --defaults).
+    // shout columns, and the generic pool any shout without picks falls back to (a mod's shouts). Every
+    // shout of the game has one line, picked for 1 word: the nearest-word-count rule plays it for 2 and 3
+    // too, so each shout says the same line every time. The generic pool holds his angry fight lines
+    // (AG, AG2, AR, AR2 FIGHT; apply.mjs --defaults).
     // --- shout picks (scripts/voice-picker/apply.mjs) ---
-    inline constexpr std::array<ShoutPick, 0> kShoutPicks{};
+    inline constexpr std::array kShoutPicks{
+        ShoutPick{ "unrelenting-force", 1, { 700, 63 } },  // CR CLEAR_ATTACHED_PEDS
+        ShoutPick{ "whirlwind-sprint", 1, { 700, 58 } },  // CR CHASED
+        ShoutPick{ "become-ethereal", 1, { 700, 23 } },  // CR ARRESTED
+        ShoutPick{ "fire-breath", 1, { 701, 104 } },  // CR2 DRUG_DEALER_HATE
+        ShoutPick{ "frost-breath", 1, { 695, 13 } },  // CD2 AGREE_TO_LET_DRIVE
+        ShoutPick{ "disarm", 1, { 699, 299 } },  // CG2 SHOP_BUY
+        ShoutPick{ "throw-voice", 1, { 698, 277 } },  // CG ORDER_FOLLOW_NEAR_ONE
+        ShoutPick{ "slow-time", 1, { 698, 293 } },  // CG ORDER_WAIT_ONE
+        ShoutPick{ "marked-for-death", 1, { 701, 132 } },  // CR2 FIGHT
+        ShoutPick{ "dragonrend", 1, { 700, 210 } },  // CR JACKING_CAR_MALE
+        ShoutPick{ "clear-skies", 1, { 696, 284 } },  // CF WEATHER_LIKE_REPLY
+        ShoutPick{ "call-dragon", 1, { 698, 281 } },  // CG ORDER_FOLLOW_VNEAR_ONE
+        ShoutPick{ "storm-call", 1, { 697, 249 } },  // CF2 WEATHER_DISL_REPLY
+        ShoutPick{ "animal-allegiance", 1, { 690, 78 } },  // AG JOIN_ME_ASK
+        ShoutPick{ "aura-whisper", 1, { 695, 263 } },  // CD2 WEATHER_LIKE_REPLY
+        ShoutPick{ "call-of-valor", 1, { 700, 127 } },  // CR GANGBANG_YES
+        ShoutPick{ "dismay", 1, { 701, 119 } },  // CR2 FIGHT
+        ShoutPick{ "elemental-fury", 1, { 700, 110 } },  // CR FIGHT
+        ShoutPick{ "ice-form", 1, { 700, 367 } },  // CR STEALTH_KILL
+        ShoutPick{ "kynes-peace", 1, { 699, 266 } },  // CG2 ORDER_WAIT_MANY
+        ShoutPick{ "drain-vitality", 1, { 701, 362 } },  // CR2 STEALTH_KILL
+        ShoutPick{ "soul-tear", 1, { 701, 363 } },  // CR2 STEALTH_KILL
+        ShoutPick{ "summon-durnehviir", 1, { 701, 215 } },  // CR2 JACKING_CAR_MALE
+        ShoutPick{ "bend-will", 1, { 701, 241 } },  // CR2 LIKE_DISMISS_MALE
+        ShoutPick{ "dragon-aspect", 1, { 700, 48 } },  // CR CASINO_WIN
+        ShoutPick{ "cyclone", 1, { 700, 219 } },  // CR JACKING_GENERIC
+        ShoutPick{ "battle-fury", 1, { 700, 108 } },  // CR FIGHT
+    };
     inline constexpr std::array kShoutGeneric{
         Line{ 690, 38 },  // AG FIGHT
         Line{ 690, 39 },  // AG FIGHT
