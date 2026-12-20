@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Skyrim's followers riding with CJ sit as San Andreas's own passengers do: on a bike's pillion and in a car's passenger seat they take San Andreas's passenger sit for that vehicle, hips on the seat and hands and feet where San Andreas puts its own, instead of Skyrim's cross-legged sitting idle. San Andreas plays the sit on a hidden ped and sends its joints (protocol v41), and the follower's own skeleton is turned to match each frame, still rolling with the bike. Khajiit and Argonians sit the same way, at any scale. A follower whose skeleton lacks the bones it needs (a creature, or one a mod changed too far) keeps the sitting idle.
+- A test kit check for it (`scenarios/riders-pose.json`): Lydia on a Sanchez's pillion and in a Sandking's passenger seat through a turn each way, her hips, hands, feet and torso measured against San Andreas's pose every frame (`asr.ride`, `asr.lean`), with screenshots.
+
 ## [0.2.2] - 2026-12-03
 
 Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.

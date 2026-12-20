@@ -46,4 +46,9 @@ namespace AhShitRim::Riders
     // The test kit (debug): the seat a_id rides in as CJ's vehicle was drawn when the riders were last held, and where
     // that vehicle was in Skyrim's world (the seat is relative to it); false when he doesn't ride.
     bool DebugSeatOf(RE::FormID a_id, Protocol::BodyBone& a_seat, RE::NiPoint3& a_vehicleFeet);
+
+    // A rider seated in San Andreas's passenger pose (v41): how far his hips, hands (left, right) and feet are from
+    // San Andreas's, in Skyrim units, and how far his spine or shoulders turn from its (degrees). False when he sits in
+    // Skyrim's own sit instead.
+    bool DebugContactOf(RE::FormID a_id, float& a_pelvis, float (&a_hands)[2], float (&a_feet)[2], float& a_torso);
 }

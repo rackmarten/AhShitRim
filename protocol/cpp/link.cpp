@@ -490,6 +490,18 @@ namespace AhShitRim
         return IsUp() && a_index < kCrewMax && SeqRead(At<CrewSlot>(Base(), kOffsetCrewSlots + a_index * sizeof(CrewSlot)), a_out);
     }
 
+    void Link::WriteRiderPose(const RiderPose& a_value)
+    {
+        if (std::uint8_t* base = Base(); base && _attached.load(std::memory_order_acquire)) {
+            SeqWrite(At<RiderPoseSlot>(base, kOffsetRiderPose), a_value);
+        }
+    }
+
+    bool Link::ReadRiderPose(RiderPose& a_out) const
+    {
+        return IsUp() && SeqRead(At<RiderPoseSlot>(Base(), kOffsetRiderPose), a_out);
+    }
+
     bool Link::Send(MessageType a_type, const void* a_payload, std::uint32_t a_size)
     {
         if (!IsUp()) {

@@ -408,7 +408,7 @@ TEST_CASE("protocol v38: the knife stealth kill, and every layout change since v
 
 TEST_CASE("protocol v40: the pad's analog driving in the input")
 {
-    CHECK(kProtocolVersion == 40);
+    CHECK(kProtocolVersion >= 40);
     CHECK(offsetof(InputState, world) == 126);
     CHECK(offsetof(InputState, throttle) == 128);
     CHECK(offsetof(InputState, brake) == 129);
@@ -423,7 +423,7 @@ TEST_CASE("protocol v39: the Grove Street crew's slots after the rings, and the 
     CHECK(kCrewMax == 24);
     CHECK(kOffsetCrewInput == kOffsetRingToSkyrim + sizeof(RingHeader) + kRingToSkyrimCapacity);  // nothing before it moved
     CHECK(kOffsetCrewSlots == 8408576);
-    CHECK(kMappingSize == 8509952);
+    CHECK(kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot) == 8509952);  // v41's rider pose starts there
     CHECK(sizeof(CrewMember) == 48);
     CHECK(sizeof(CrewSlot) == 4224);
     CHECK(offsetof(ShotEvent, shooter) == 48);  // out of v38's reserved bytes, after target
@@ -434,15 +434,32 @@ TEST_CASE("protocol v39: the Grove Street crew's slots after the rings, and the 
 
 TEST_CASE("protocol v40 holds the crew's v39 layout and the pad's: neither moved the other's offsets")
 {
-    CHECK(kProtocolVersion == 40);
+    CHECK(kProtocolVersion >= 40);
     CHECK(sizeof(InputState) == 136);
     CHECK(offsetof(InputState, throttle) == 128);
     CHECK(sizeof(InputSlot) == 144);
     CHECK(kOffsetProxySlot + sizeof(ProxySlot) == kOffsetRingToSanAndreas);
     CHECK(kOffsetCrewInput == 8407360);
     CHECK(kOffsetCrewSlots == 8408576);
-    CHECK(kMappingSize == 8509952);
+    CHECK(kOffsetRiderPose == 8509952);  // v41 added it after the crew, so this is where v40 ended
     CHECK(offsetof(ShotEvent, target) == 44);
     CHECK(offsetof(ShotEvent, shooter) == 48);
     CHECK(sizeof(ShotEvent) == 64);
+}
+
+TEST_CASE("protocol v41: the passengers' pose after the crew, nothing before it moved")
+{
+    CHECK(kProtocolVersion == 41);
+    CHECK(kOffsetCrewSlots == 8408576);
+    CHECK(kOffsetRiderPose == kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot));
+    CHECK(kOffsetRiderPose == 8509952);
+    CHECK(kMappingSize == 8510976);
+    CHECK(kRiderJointMax == 24);
+    CHECK(sizeof(RiderJoint) == 40);
+    CHECK(offsetof(RiderJoint, joint) == 28);
+    CHECK(offsetof(RiderPose, joints) == 32);
+    CHECK(sizeof(RiderPose) == 992);
+    CHECK(sizeof(RiderPoseSlot) == 1024);
+    CHECK((kRiderPoseValid | kRiderPoseBike) == 0x3);
+    CHECK(sizeof(InputState) == 136);  // v40's input untouched
 }
