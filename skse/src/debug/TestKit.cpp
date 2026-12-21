@@ -3666,6 +3666,132 @@ namespace AhShitRim::TestKit
                     return out;
                 });
 
+            // A spike for turf (docs/DESIGN.md, Grove Street crew, "No reset"): can a cleared place be kept from resetting at
+            // runtime, and made to reset again? scenarios/turf-noreset.json drives it.
+            SkseTestKit::AddCommand("asr.turf.noreset", "<location> [on=<bool>] [cleared=<bool>] [persist=<bool>] [days=<n>]",
+                "A location (its name, a form id, or here: the player's) with its encounter zones (every zone whose location is it or one "
+                "inside it, and the player's cell's when the cell is inside it): each zone's NeverResets flag and times. on= sets or "
+                "clears NeverResets on them, cleared= marks the location cleared or not, persist=true marks what changed for the save "
+                "(the forms' change flags; NeverResets is lost on a load even so), days= moves Skyrim's clock that many days on first. "
+                "With the player's cell (its zone, detach time) and the living and dead actors in it, the game's hours and the respawn settings",
+                [](Call& a_call) -> Json {
+                    auto*      player = RE::PlayerCharacter::GetSingleton();
+                    const auto spec = a_call.Text("location");
+                    RE::BGSLocation* location = nullptr;
+                    if (spec == "here") {
+                        location = player ? player->GetCurrentLocation() : nullptr;
+                    } else if (spec.starts_with("0x")) {
+                        RE::FormID id = 0;
+                        const auto [end, error] = std::from_chars(spec.data() + 2, spec.data() + spec.size(), id, 16);
+                        location = error == std::errc{} ? RE::TESForm::LookupByID<RE::BGSLocation>(id) : nullptr;
+                    } else if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                        for (auto* candidate : data->GetFormArray<RE::BGSLocation>()) {
+                            if (candidate && candidate->GetName() && spec == candidate->GetName()) {
+                                location = candidate;
+                                break;
+                            }
+                        }
+                    }
+                    if (!location) {
+                        throw Error(std::format("no location {}", spec));
+                    }
+                    auto* calendar = RE::Calendar::GetSingleton();
+                    if (a_call.Has("days")) {
+                        if (!calendar || !calendar->gameDaysPassed) {
+                            throw Error("no calendar yet");
+                        }
+                        const double days = a_call.Number("days");
+                        if (days <= 0.0 || days > 400.0) {
+                            throw Error("days goes from just over 0 to 400");
+                        }
+                        calendar->gameDaysPassed->value += static_cast<float>(days);
+                    }
+                    const bool persist = a_call.Flag("persist", false);
+                    auto*      cell = player ? player->GetParentCell() : nullptr;
+
+                    std::vector<RE::BGSEncounterZone*> zones;
+                    const auto inside = [&](RE::BGSLocation* a_of) { return a_of && (a_of == location || location->IsChild(a_of)); };
+                    if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                        for (auto* zone : data->GetFormArray<RE::BGSEncounterZone>()) {
+                            if (zone && inside(zone->data.location)) {
+                                zones.push_back(zone);
+                            }
+                        }
+                    }
+                    auto* cellZone = cell ? cell->extraList.GetEncounterZone() : nullptr;
+                    if (cellZone && std::ranges::find(zones, cellZone) == zones.end() && inside(cell->GetLocation())) {
+                        zones.push_back(cellZone);
+                    }
+
+                    if (a_call.Has("on")) {
+                        const bool on = a_call.Flag("on", true);
+                        for (auto* zone : zones) {
+                            if (on) {
+                                zone->data.flags.set(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets);
+                            } else {
+                                zone->data.flags.reset(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets);
+                            }
+                            if (persist) {
+                                zone->AddChange(RE::BGSEncounterZone::ChangeFlags::kZoneFlags);
+                            }
+                        }
+                    }
+                    if (a_call.Has("cleared")) {
+                        location->cleared = a_call.Flag("cleared", true);
+                        if (persist) {
+                            location->AddChange(RE::BGSLocation::ChangeFlags::kCleared);
+                        }
+                    }
+
+                    JsonArray zoneRows;
+                    for (auto* zone : zones) {
+                        zoneRows.push_back(JsonObject{ { "id", SkseTestKit::FormId(zone->GetFormID()) },
+                            { "location", zone->data.location ? Json(SkseTestKit::FormId(zone->data.location->GetFormID())) : Json(nullptr) },
+                            { "neverResets", zone->data.flags.all(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets) },
+                            { "flags", static_cast<int>(zone->data.flags.underlying()) }, { "detachTime", static_cast<double>(zone->gameData.detachTime) },
+                            { "attachTime", static_cast<double>(zone->gameData.attachTime) }, { "resetTime", static_cast<double>(zone->gameData.resetTime) },
+                            { "zoneLevel", static_cast<int>(zone->gameData.zoneLevel) }, { "isCells", zone == cellZone } });
+                    }
+
+                    int       alive = 0;
+                    int       dead = 0;
+                    JsonArray living;
+                    if (cell) {
+                        cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+                            auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
+                            if (!actor || actor == player || actor->IsDisabled()) {
+                                return RE::BSContainer::ForEachResult::kContinue;
+                            }
+                            if (actor->IsDead()) {
+                                dead++;
+                            } else {
+                                alive++;
+                                if (living.size() < 12) {
+                                    living.push_back(JsonObject{ { "id", SkseTestKit::FormId(actor->GetFormID()) }, { "name", actor->GetDisplayFullName() } });
+                                }
+                            }
+                            return RE::BSContainer::ForEachResult::kContinue;
+                        });
+                    }
+                    const auto* detach = cell ? cell->extraList.GetByType<RE::ExtraDetachTime>() : nullptr;
+                    const auto  setting = [](const char* a_name) -> Json {
+                        auto* settings = RE::GameSettingCollection::GetSingleton();
+                        auto* found = settings ? settings->GetSetting(a_name) : nullptr;
+                        return found ? Json(static_cast<int>(found->GetInteger())) : Json(nullptr);
+                    };
+                    return JsonObject{ { "location", SkseTestKit::FormId(location->GetFormID()) },
+                        { "name", std::string(location->GetName() ? location->GetName() : "") }, { "cleared", location->IsCleared() },
+                        { "everCleared", location->everCleared }, { "zoneCount", static_cast<int>(zones.size()) }, { "zones", std::move(zoneRows) },
+                        { "neverResets", !zones.empty() && std::ranges::all_of(zones, [](auto* z) { return z->data.flags.all(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets); }) },
+                        { "cell", cell ? Json(std::string(cell->GetFormEditorID())) : Json(nullptr) },
+                        { "cellZone", cellZone ? Json(SkseTestKit::FormId(cellZone->GetFormID())) : Json(nullptr) },
+                        { "cellDetachTime", detach ? Json(static_cast<double>(detach->time)) : Json(nullptr) },
+                        { "cellLocation", cell && cell->GetLocation() ? Json(SkseTestKit::FormId(cell->GetLocation()->GetFormID())) : Json(nullptr) },
+                        { "alive", alive }, { "dead", dead }, { "living", std::move(living) },
+                        { "hoursPassed", calendar ? Json(calendar->GetHoursPassed()) : Json(nullptr) },
+                        { "hoursToRespawnCell", setting("iHoursToRespawnCell") }, { "hoursToRespawnCellCleared", setting("iHoursToRespawnCellCleared") } };
+                });
+
             SkseTestKit::AddCommand("asr.later", "<hours>",
                 "Moves Skyrim's clock on by that many game hours (days passed and the hour), as a wait would, without the wait menu",
                 [](Call& a_call) -> Json {
