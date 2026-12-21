@@ -861,6 +861,17 @@ namespace AhShitRim::SaHud
 
     void ShowZoneName(std::string a_name) { state.names.SetZone(std::move(a_name)); }
 
+    bool RadarMap(std::uint32_t& a_texture, float& a_left, float& a_top, float& a_right, float& a_bottom)
+    {
+        const auto& radar = state.radar;
+        a_texture = radar.map;
+        a_left = radar.mapBounds.left;
+        a_top = radar.mapBounds.top;
+        a_right = radar.mapBounds.right;
+        a_bottom = radar.mapBounds.bottom;
+        return radar.map != 0;
+    }
+
     DebugText DebugTexts()
     {
         const auto phase = [](HudNames::Phase a_phase) -> std::string {

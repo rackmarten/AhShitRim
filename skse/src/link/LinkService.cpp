@@ -33,4 +33,18 @@ namespace AhShitRim::LinkService
             RE::DebugMessageBox(Handshake::MismatchMessage(Protocol::Side::Skyrim, other).c_str());
         }
     }
+
+    void ShowNotConnected(bool a_wasUp)
+    {
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME)) {
+            return;  // a box is still up: another F10 doesn't pile a second one on it
+        }
+        if (Get().MismatchVersion()) {
+            ShowMismatch(true);
+            return;
+        }
+        const auto text = Handshake::NotConnectedMessage(a_wasUp);
+        SKSE::log::warn("player sync: F10 pressed with San Andreas not connected: {}", text);
+        RE::DebugMessageBox(text.c_str());
+    }
 }

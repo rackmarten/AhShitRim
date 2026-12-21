@@ -60,3 +60,16 @@ TEST_CASE("the mismatch message names both versions and the half to update")
     CHECK(text.find("San Andreas has version " + ours + ", Skyrim has version " + older) != std::string::npos);
     CHECK(text.find("AhShitRim.dll") != std::string::npos);
 }
+
+TEST_CASE("F10 with San Andreas not answering says what's wrong and how to start both games")
+{
+    const std::string never = NotConnectedMessage(false);
+    CHECK(never.find("isn't running, or AhShitRim isn't loaded in it") != std::string::npos);
+    CHECK(never.find("Start AhShitRim.bat") != std::string::npos);
+    CHECK(never.find("docs/INSTALL.md") != std::string::npos);
+
+    const std::string gone = NotConnectedMessage(true);
+    CHECK(gone.find("has closed or stopped answering") != std::string::npos);
+    CHECK(gone.find("Start AhShitRim.bat") != std::string::npos);
+    CHECK(gone.find("isn't running") == std::string::npos);
+}
