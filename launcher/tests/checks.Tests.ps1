@@ -300,3 +300,69 @@ Describe 'Get-LinkVersionProblem' {
         Get-LinkVersionProblem $old $old 'C:\dll' 'C:\asi' | Should -Match 'Install both'
     }
 }
+
+Describe 'Get-PluginLoadStatus' {
+    BeforeAll {
+        $loaded = @(
+            'plugin directory = C:\Games\Skyrim\Data\SKSE\Plugins\'
+            'checking plugin AhShitRim.dll'
+            'loading plugin "AhShitRim"'
+            'plugin AhShitRim.dll (00000001 AhShitRim 00020010) loaded correctly (handle 1)'
+            'dispatch message (0) to plugin listeners'
+        ) -join "`r`n"
+    }
+    It 'is done and quiet once AhShitRim''s own log says it started' {
+        $status = Get-PluginLoadStatus $null $true $false
+        $status.Done | Should -BeTrue
+        $status.Problem | Should -BeNullOrEmpty
+    }
+    It 'is done and quiet when SKSE says the plugin loaded correctly' {
+        $status = Get-PluginLoadStatus $loaded $false $false
+        $status.Done | Should -BeTrue
+        $status.Problem | Should -BeNullOrEmpty
+    }
+    It 'keeps waiting while SKSE is still scanning, or has not written its log yet' {
+        (Get-PluginLoadStatus $null $false $false).Done | Should -BeFalse
+        (Get-PluginLoadStatus "checking plugin AhShitRim.dll`r`nloading plugin ""AhShitRim""" $false $false).Done | Should -BeFalse
+    }
+    It 'reports a plugin SKSE refused, with its own line' {
+        $log = "checking plugin AhShitRim.dll`r`nplugin AhShitRim.dll (00000001 AhShitRim 00020010) disabled, incompatible with the current runtime`r`ndispatch message (0) to plugin listeners"
+        $status = Get-PluginLoadStatus $log $false $false
+        $status.Done | Should -BeTrue
+        $status.Problem | Should -Match "didn't load it"
+        $status.Problem | Should -Match 'disabled, incompatible with the current runtime'
+        $status.Problem | Should -Match 'Address Library'
+    }
+    It 'reports a plugin SKSE never saw once it has dispatched its messages' {
+        $log = "plugin directory = C:\Skyrim\Data\SKSE\Plugins\r`nchecking plugin CrashLogger.dll`r`nplugin CrashLogger.dll (00000001 CrashLogger 01190000) loaded correctly (handle 1)`r`ndispatch message (0) to plugin listeners"
+        $status = Get-PluginLoadStatus $log $false $false
+        $status.Done | Should -BeTrue
+        $status.Problem | Should -Match "wasn't among its plugins"
+        $status.Problem | Should -Match 'Mod Organizer 2'
+    }
+    It 'says Skyrim started without SKSE when no SKSE log appears in time' {
+        $status = Get-PluginLoadStatus $null $false $true
+        $status.Done | Should -BeTrue
+        $status.Problem | Should -Match 'without SKSE'
+        $status.Problem | Should -Match 'F10 does nothing'
+    }
+    It 'gives up with a pointer when SKSE ran but never reported on the plugin' {
+        $status = Get-PluginLoadStatus 'checking plugin Other.dll' $false $true
+        $status.Done | Should -BeTrue
+        $status.Problem | Should -Match "never said whether"
+    }
+    It 'does not take a folder named AhShitRim in SKSE''s header lines for the plugin''s' {
+        $log = "plugin directory = C:\Games\AhShitRim\Skyrim\Data\SKSE\Plugins\`r`nscanning plugin directory C:\Games\AhShitRim\Skyrim\Data\SKSE\Plugins\`r`nchecking plugin AhShitRim.dll"
+        (Get-PluginLoadStatus $log $false $false).Done | Should -BeFalse
+        (Get-PluginLoadStatus ($log + "`r`nplugin AhShitRim.dll (00000001 AhShitRim 00020010) loaded correctly (handle 1)") $false $false).Problem | Should -BeNullOrEmpty
+    }
+    It 'reports a plugin SKSE could not load at all' {
+        $log = "checking plugin AhShitRim.dll`r`ncouldn't load plugin C:\Skyrim\Data\SKSE\Plugins\AhShitRim.dll (Error 193)"
+        $status = Get-PluginLoadStatus $log $false $false
+        $status.Done | Should -BeTrue
+        $status.Problem | Should -Match "couldn't load plugin"
+    }
+    It 'does not take other plugins'' lines for AhShitRim''s' {
+        (Get-PluginLoadStatus "plugin PerkeleRim.dll (00000001 PerkeleRim 00030000) loaded correctly (handle 3)" $false $false).Done | Should -BeFalse
+    }
+}
