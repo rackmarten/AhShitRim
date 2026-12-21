@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <format>
+#include <utility>
 #include <vector>
 
 namespace AhShitRim::Vitals
@@ -27,6 +28,7 @@ namespace AhShitRim::Vitals
             Health::Meter              meter;
             float                      armor = 0.0f;
             bool                       essential = false;  // we made the player essential
+            bool                       savedOurs = false;  // the save being loaded says the flag it may bring back was ours
             const Wasted::TempleInfo*  temple = &Wasted::Info(Wasted::Temple::Kynareth);  // where the player last was, for the wilds
             bool                       moveAsked = false;
             bool                       arrived = false;  // the player was re-anchored after the move
@@ -476,6 +478,30 @@ namespace AhShitRim::Vitals
         state.meter.Reset();
         state.shieldFrom = -1.0f;
         state.moveAsked = false;
+    }
+
+    bool EssentialOurs() { return state.essential; }
+
+    void OnRestore(bool a_essentialOurs) { state.savedOurs = a_essentialOurs; }
+
+    void OnRevert() { state.savedOurs = false; }
+
+    void OnPostLoadGame(RE::PlayerCharacter* a_player)
+    {
+        const bool ours = std::exchange(state.savedOurs, false);
+        auto*      base = a_player ? a_player->GetActorBase() : nullptr;
+        if (!ours || !base || base->actorData.actorBaseFlags.none(RE::ACTOR_BASE_DATA::Flag::kEssential)) {
+            return;
+        }
+        if (state.owned) {
+            // Defensive: a load always releases first and the handover resumes seconds later, so it shouldn't own the
+            // player here. If it does, the flag is its again, so Wasted and the release see it.
+            state.essential = true;
+            SKSE::log::info("vitals: the save brought the player's essential flag back, AhShitRim's: kept for the handover");
+            return;
+        }
+        base->actorData.actorBaseFlags.reset(RE::ACTOR_BASE_DATA::Flag::kEssential);
+        SKSE::log::info("vitals: the save brought the player's essential flag back, AhShitRim's: cleared, the handover sets it again");
     }
 
     void OnReanchor()

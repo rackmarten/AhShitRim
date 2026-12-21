@@ -3628,6 +3628,24 @@ namespace AhShitRim::TestKit
                         { "wasted", Vitals::IsWasted() } };
                 });
 
+            SkseTestKit::AddCommand("asr.vitals", "",
+                "The player's life as Wasted goes by: its level, health, bleedout, its base's essential flag, whether that flag is "
+                "AhShitRim's own, whether San Andreas has the player and Wasted runs",
+                [](Call&) -> Json {
+                    auto* player = RE::PlayerCharacter::GetSingleton();
+                    auto* base = player ? player->GetActorBase() : nullptr;
+                    if (!player || !base) {
+                        throw Error("no player");
+                    }
+                    auto*      values = player->AsActorValueOwner();
+                    const auto life = player->AsActorState() ? player->AsActorState()->GetLifeState() : RE::ACTOR_LIFE_STATE::kAlive;
+                    return JsonObject{ { "level", static_cast<int>(player->GetLevel()) }, { "health", values->GetActorValue(RE::ActorValue::kHealth) },
+                        { "maxHealth", player->GetActorValueMax(RE::ActorValue::kHealth) }, { "bleedout", life == RE::ACTOR_LIFE_STATE::kBleedout },
+                        { "dead", player->IsDead() }, { "essential", base->actorData.actorBaseFlags.any(RE::ACTOR_BASE_DATA::Flag::kEssential) },
+                        { "ours", Vitals::EssentialOurs() }, { "cj", PlayerSync::DebugOwned() }, { "wasted", Vitals::IsWasted() },
+                        { "inCombat", player->IsInCombat() } };
+                });
+
             SkseTestKit::AddCommand("asr.judge", "<ref>", "What a kill of an actor by CJ would do, as Respawns judges it (nobody killed)", [](Call& a_call) -> Json {
                 auto* actor = SkseTestKit::FindRef(a_call.Text("ref"))->As<RE::Actor>();
                 if (!actor) {

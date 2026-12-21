@@ -2327,6 +2327,7 @@ namespace AhShitRim::PlayerSync
         a_out = {};
         a_out.handover = state.owned;
         a_out.armor = Vitals::Armor();
+        a_out.essentialOurs = Vitals::EssentialOurs();
         Arms::Snapshot(a_out.weapons);
         a_out.pickupsTaken = WorldPickups::Taken();
         Protocol::PlayerState pose{};
@@ -2345,6 +2346,7 @@ namespace AhShitRim::PlayerSync
         state.resumePending = a_record.handover;
         state.settle.Reset();  // armed again by the first frame after the load
         Vitals::SetArmor(a_record.armor);
+        Vitals::OnRestore(a_record.essentialOurs);
         Arms::Restore(a_record.weapons);
         WorldPickups::Restore(a_record.pickupsTaken);
     }
@@ -2379,6 +2381,7 @@ namespace AhShitRim::PlayerSync
         state.resume = {};
         state.resumePending = false;
         Vitals::SetArmor(0.0f);
+        Vitals::OnRevert();
         Arms::Revert();
         WorldPickups::Revert();
     }
