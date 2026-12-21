@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A test kit check for Wasted after a level-up (`scenarios/wasted-after-level-up.json`): the player levels up, the game is saved and loaded, and CJ still falls Wasted and wakes at the temple; then saved and loaded again, two wolves attack, and the player is mortal once CJ lets go. `asr.vitals` reports the player's level, health, bleedout, essential flag (and whether it's AhShitRim's), Wasted and combat.
+
+### Fixed
+
+- After Skyrim's player levelled up, CJ couldn't be Wasted any more (GitHub issue 152): at no health he kept standing with "You cannot continue fighting", his health came back and enemies gave up on him, and the player stayed essential even after CJ let go. A level-up makes Skyrim keep the player's essential flag, which AhShitRim sets for the handover, in the save, so a load brought it back and AhShitRim took it for Skyrim's own. The co-save now notes whether the flag was AhShitRim's, and a load clears it so the handover sets it again; saves made with 0.2.2 after a level-up are fixed the same way.
+
 ## [0.2.2] - 2026-12-03
 
 Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.

@@ -27,6 +27,20 @@ namespace AhShitRim::Vitals
     // Skyrim has the player back: the flag off again, a Wasted in progress over.
     void OnRelease(RE::PlayerCharacter* a_player);
 
+    // The player base's essential flag is AhShitRim's own, set for the handover (the co-save notes it, asr.vitals reads it).
+    bool EssentialOurs();
+
+    // A loaded save's co-save record said whether the flag was ours when it was saved (Cosave::Record::essentialOurs);
+    // a save without one (a new game, a save from before AhShitRim) says no.
+    void OnRestore(bool a_essentialOurs);
+    void OnRevert();
+
+    // The save is loaded. After a level-up Skyrim keeps the player base's flags in the save, so the essential flag can
+    // come back with it, unknown to the handover: the flag never claimed, no Wasted (Skyrim's essential bleedout
+    // instead) and the player never mortal again. A flag the save says was ours is cleared here, before the handover
+    // resumes and sets it again as its own (or claimed, if the handover was quicker).
+    void OnPostLoadGame(RE::PlayerCharacter* a_player);
+
     // The game moved the player and CJ was re-anchored there.
     void OnReanchor();
 
