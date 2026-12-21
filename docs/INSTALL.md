@@ -117,6 +117,25 @@ Load a save (or start a new game) and press **F10**: the player is now CJ, on Sk
 
 The full list is in the [README](../README.md#keys).
 
+## CLEO mods
+
+**CLEO scripts don't work with AhShitRim yet.** Installing CLEO won't break it, but the scripts do nothing. Checked in a test session with CLEO 4.4.4 (the official release from CLEO's GitHub page) in the San Andreas that AhShitRim runs; CLEO 5 and other script mods weren't tried.
+
+- **CLEO loads.** `CLEO.asi` sits in San Andreas's folder next to AhShitRim's own `.asi`, loads beside it without a crash, and finds the scripts in its `cleo` folder.
+- **No script runs.** AhShitRim turns off San Andreas's script engine on purpose (it never runs San Andreas's own story script, and the engine is what would run the intro and the missions). CLEO's scripts run on that same engine, so they never start.
+
+What would work if the engine did run, from a throwaway build that ran only CLEO's scripts (never released) and a few small test scripts (a dance, sitting on the ground, a weapon, a car, a person, an object, a line of text), looked at in screenshots:
+
+| A script does | In Skyrim |
+|---|---|
+| Plays an animation on CJ (a dance, sitting on the ground) | Works. CJ's whole skeleton is sent to Skyrim every frame, so a dance and a seated pose showed as San Andreas plays them. |
+| Gives CJ a weapon | Works. It's in his hands and in San Andreas's HUD once he holds it. |
+| Prints text on screen | Didn't show (tried once). AhShitRim carries only the zone and car names, help box and mission texts over. |
+| Spawns a car, a person or an object | They exist in San Andreas but are never drawn in Skyrim. Skyrim draws only what AhShitRim sends over: CJ, the vehicles it spawns itself (spawn keys and cheats), his crew and pickups. |
+| Anything San Andreas draws or simulates itself (its world, peds, traffic, effects, other HUD) | Can't work, by design: San Andreas runs hidden with no map, and Skyrim owns the world. Coordinates in a script mean nothing here either, since San Andreas's map isn't loaded. |
+
+Scripts that read keys weren't tried: San Andreas is hidden and gets its input from Skyrim. Making any of this work is a code change in AhShitRim (run CLEO's scripts without San Andreas's story script, and carry more over), not something to install; the launcher doesn't install or check for CLEO.
+
 ## Troubleshooting
 
 - **Setup can't download the downgrader or the ASI loader, or says a file "isn't the file AhShitRim expects"**: the download failed or was changed on the way, so nothing was run. Check your internet connection (and that nothing blocks github.com) and run the launcher again, or set San Andreas up by hand (above).
