@@ -83,4 +83,8 @@ namespace AhShitRim::SaHud
         float       zoneAlpha = 0.0f, vehicleAlpha = 0.0f, helpAlpha = 0.0f;
     };
     DebugText DebugTexts();
+
+    // The radar's map as the overlay has it (its texture, and the world's left, top, right and bottom edges in Skyrim
+    // units); false when no radar-map.png was read.
+    bool RadarMap(std::uint32_t& a_texture, float& a_left, float& a_top, float& a_right, float& a_bottom);
 }

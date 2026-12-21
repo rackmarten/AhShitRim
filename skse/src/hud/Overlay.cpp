@@ -51,7 +51,7 @@ namespace AhShitRim::Overlay
         std::atomic<bool>                     hidden{ false };
         std::string                           screenshotFolder;  // under the lock
 
-        // Present only.
+        // Present only, and DrawNow, which runs from a menu's drawing on the same thread (the main thread in SE and AE).
         struct Texture
         {
             ComPtr<ID3D11ShaderResourceView> view;
@@ -493,6 +493,88 @@ namespace AhShitRim::Overlay
         quads = std::move(a_quads);
         shapes = std::move(a_shapes);
         submitted = std::chrono::steady_clock::now();
+    }
+
+    bool DrawNow(const std::vector<Shape>& a_shapes, Target* a_target)
+    {
+        // Not held back by SetHidden: that hides the HUD, and the map's picture is part of the map.
+        if (!batch || !primLayout) {
+            return false;
+        }
+        ComPtr<ID3D11RenderTargetView> bound;
+        ComPtr<ID3D11DepthStencilView> boundDepth;
+        context->OMGetRenderTargets(1, &bound, &boundDepth);
+        if (!bound) {
+            return false;
+        }
+        ComPtr<ID3D11Resource> resource;
+        bound->GetResource(&resource);
+        ComPtr<ID3D11Texture2D> texture2d;
+        D3D11_TEXTURE2D_DESC    desc{};
+        if (FAILED(resource.As(&texture2d))) {
+            return false;
+        }
+        texture2d->GetDesc(&desc);
+        // The game's own viewport, which may be a part of a larger pooled target (dynamic resolution, upscalers).
+        UINT           viewports = 1;
+        D3D11_VIEWPORT viewport{};
+        context->RSGetViewports(&viewports, &viewport);
+        if (viewports == 0 || viewport.Width <= 0.0f || viewport.Height <= 0.0f) {
+            viewport = { 0.0f, 0.0f, static_cast<float>(desc.Width), static_cast<float>(desc.Height), 0.0f, 1.0f };
+        }
+        if (a_target) {
+            *a_target = { desc.Width, desc.Height, static_cast<std::uint32_t>(desc.Format), boundDepth != nullptr,
+                static_cast<std::uint32_t>(viewport.Width), static_cast<std::uint32_t>(viewport.Height) };
+        }
+        const float width = screenWidth ? static_cast<float>(screenWidth.load()) : static_cast<float>(desc.Width);
+        const float height = screenHeight ? static_cast<float>(screenHeight.load()) : static_cast<float>(desc.Height);
+
+        StateBackup backup(context.Get());
+        // Only the colour target: the map's depth buffer would hide the picture under its own terrain.
+        context->OMSetRenderTargets(1, bound.GetAddressOf(), nullptr);
+        viewport.MinDepth = 0.0f;
+        viewport.MaxDepth = 1.0f;
+        context->RSSetViewports(1, &viewport);
+        context->GSSetShader(nullptr, nullptr, 0);
+        context->HSSetShader(nullptr, nullptr, 0);
+        context->DSSetShader(nullptr, nullptr, 0);
+        const auto    projection = DirectX::XMMatrixOrthographicOffCenterRH(0.0f, width, height, 0.0f, 0.0f, 1.0f);
+        bool          shaping = false;
+        std::uint32_t shapeTexture = 0;
+        for (const auto& shape : a_shapes) {
+            if (shape.texture >= textures.size() || !textures[shape.texture].view) {
+                continue;
+            }
+            if (!shaping || shapeTexture != shape.texture) {
+                if (shaping) {
+                    prims->End();
+                }
+                const auto& texture = textures[shape.texture];
+                effect->SetProjection(projection);
+                effect->SetTexture(texture.view.Get());
+                effect->Apply(context.Get());
+                ID3D11SamplerState* sampler = texture.border ? texture.border.Get() : states->LinearClamp();
+                context->PSSetSamplers(0, 1, &sampler);
+                context->IASetInputLayout(primLayout.Get());
+                context->OMSetBlendState(states->NonPremultiplied(), nullptr, 0xFFFFFFFF);
+                context->OMSetDepthStencilState(states->DepthNone(), 0);
+                context->RSSetState(states->CullNone());
+                prims->Begin();
+                shaping = true;
+                shapeTexture = shape.texture;
+            }
+            const auto colour = ColourOf(shape.colour);
+            Vertex     corners[4];
+            for (int i = 0; i < 4; i++) {
+                const auto& c = shape.corners[i];
+                corners[i] = Vertex(DirectX::XMFLOAT3(c.x, c.y, 0.0f), colour, DirectX::XMFLOAT2(c.u, c.v));
+            }
+            prims->DrawQuad(corners[0], corners[1], corners[2], corners[3]);
+        }
+        if (shaping) {
+            prims->End();
+        }
+        return true;
     }
 
     bool ScreenSize(float& a_width, float& a_height)

@@ -71,6 +71,7 @@ namespace AhShitRim::PlayerSync
         {
             bool           owned = false;
             bool           linkUp = false;  // the link was up last frame
+            bool           linkSeen = false;  // and it has been up at some time this run
             std::uint32_t  handover = 0;
             float          heading = 0.0f;   // the player's heading when the handover started, or the last re-anchor
             RE::NiPoint3   anchor;           // the player's position then
@@ -839,10 +840,11 @@ namespace AhShitRim::PlayerSync
         {
             if (!LinkService::Get().IsUp()) {
                 SKSE::log::info("player sync: link is down, can't hand the player to San Andreas");
-                LinkService::ShowMismatch(true);
+                LinkService::ShowNotConnected(state.linkSeen);  // never a silent F10
                 return;
             }
             if (!a_player->GetParentCell()) {
+                SKSE::log::info("player sync: the player is in no cell yet (a loading screen or the main menu), can't hand it to San Andreas");
                 return;
             }
             // San Andreas's camera drives the view, and only Skyrim's first-person camera follows it.
@@ -1561,6 +1563,7 @@ namespace AhShitRim::PlayerSync
                     LinkService::ShowMismatch();
                 }
                 state.linkUp = up;
+                state.linkSeen = state.linkSeen || up;
                 UpdatePad(a_player);  // before Drive publishes the input
                 if (state.owned && a_delta > 0.0f) {
                     Drive(a_player, a_delta);
@@ -2326,8 +2329,8 @@ namespace AhShitRim::PlayerSync
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (state.owned) {
             Release("the load test");
-        } else if (player) {
-            TakeOver(player);
+        } else if (player && LinkService::Get().IsUp()) {
+            TakeOver(player);  // the load test's, with no one at the keyboard: no message box when San Andreas isn't there
         }
     }
 

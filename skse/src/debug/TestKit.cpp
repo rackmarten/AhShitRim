@@ -12,6 +12,7 @@
 #include "hud/Overlay.h"
 #include "hud/SaHud.h"
 #include "hud/SkyrimMessages.h"
+#include "hud/WorldMap.h"
 #include "input.h"
 #include "cheats.h"
 #include "link/LinkService.h"
@@ -1084,6 +1085,141 @@ namespace AhShitRim::TestKit
                     }
                     return JsonObject{ { "gas", (buttons & Protocol::kButtonAccelerate) != 0 }, { "brake", (buttons & Protocol::kButtonBrake) != 0 },
                         { "handbrake", (buttons & Protocol::kButtonHandbrake) != 0 }, { "steer", steer } };
+                });
+
+            SkseTestKit::AddCommand("asr.map", "[what] [name] [value]",
+                "The world map spike (a picture under the map's markers). what: state (default), open, close; quad [x= y= half= z= "
+                "marker=Whiterun] or radar draws it (after=true draws over the markers instead, grid= cells a side), off stops; "
+                "set <name> <value> overrides a setting until restore or the map closes; camera [pitch=] [min=] [max=] sets the "
+                "map camera's data (read as the map opens) until restore or the map closes; settings [match] lists them; markers "
+                "[match]; project x= y= z= (the map camera's screen pixels); cursor <marker> puts the menu cursor on a marker",
+                [](Call& a_call) -> Json {
+                    const auto what = a_call.Text("what", "state");
+                    const auto round = [](float a_value) { return std::round(a_value * 10.0f) / 10.0f; };
+                    if (what == "open" || what == "close") {
+                        if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+                            queue->AddMessage(RE::MapMenu::MENU_NAME, what == "open" ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
+                        }
+                        return JsonObject{ { what == "open" ? "opening" : "closing", true } };
+                    }
+                    if (what == "quad" || what == "radar" || what == "off") {
+                        WorldMap::Area area;
+                        if (what == "quad") {
+                            float x = 0, y = 0, z = 0;
+                            if (a_call.Has("x")) {
+                                x = static_cast<float>(a_call.Number("x"));
+                                y = static_cast<float>(a_call.Number("y"));
+                                z = static_cast<float>(a_call.Number("z", 0.0));
+                            } else {
+                                const auto markers = WorldMap::Markers(a_call.Text("marker", "Whiterun"));
+                                if (markers.empty()) {
+                                    throw Error("no such marker on the open map (give x= y=, or open the map first)");
+                                }
+                                x = markers.front().x;
+                                y = markers.front().y;
+                                z = static_cast<float>(a_call.Number("z", markers.front().z));
+                            }
+                            const auto half = static_cast<float>(a_call.Number("half", 6000.0));
+                            area = { x - half, y + half, x + half, y - half, z };
+                        } else {
+                            if (what == "radar") {
+                                std::uint32_t texture = 0;
+                                if (!SaHud::RadarMap(texture, area.left, area.top, area.right, area.bottom)) {
+                                    throw Error("no radar map (radar-map.png isn't loaded)");
+                                }
+                            }
+                            area.z = static_cast<float>(a_call.Number("z", 0.0));
+                        }
+                        WorldMap::SetPicture(what == "quad" ? WorldMap::Picture::Quad : what == "radar" ? WorldMap::Picture::Radar : WorldMap::Picture::Off, area,
+                            a_call.Flag("after", false), static_cast<int>(a_call.Number("grid", 16.0)));
+                        return JsonObject{ { "picture", what }, { "left", round(area.left) }, { "top", round(area.top) }, { "right", round(area.right) },
+                            { "bottom", round(area.bottom) }, { "z", round(area.z) } };
+                    }
+                    if (what == "set") {
+                        const auto now = WorldMap::Override(a_call.Text("name"), a_call.Text("value"));
+                        if (!now) {
+                            throw Error("the map isn't open, there's no such setting, or the value doesn't fit its type");
+                        }
+                        return JsonObject{ { "now", *now } };
+                    }
+                    if (what == "camera") {
+                        WorldMap::CameraData data;
+                        if (a_call.Has("pitch")) {
+                            data.pitch = static_cast<float>(a_call.Number("pitch"));
+                        }
+                        if (a_call.Has("min")) {
+                            data.minHeight = static_cast<float>(a_call.Number("min"));
+                        }
+                        if (a_call.Has("max")) {
+                            data.maxHeight = static_cast<float>(a_call.Number("max"));
+                        }
+                        const auto now = WorldMap::SetCameraData(data);
+                        if (!now) {
+                            throw Error("no worldspace (the map's, or the player's)");
+                        }
+                        return JsonObject{ { "now", *now } };
+                    }
+                    if (what == "restore") {
+                        WorldMap::Restore();
+                        return JsonObject{ { "restored", true } };
+                    }
+                    if (what == "settings") {
+                        JsonArray out;
+                        for (auto& line : WorldMap::Settings(a_call.Text("name", "Map"))) {
+                            out.push_back(line);
+                        }
+                        return JsonObject{ { "settings", out } };
+                    }
+                    if (what == "markers") {
+                        JsonArray out;
+                        for (const auto& marker : WorldMap::Markers(a_call.Text("name"))) {
+                            JsonObject entry{ { "name", marker.name }, { "x", round(marker.x) }, { "y", round(marker.y) }, { "z", round(marker.z) }, { "type", marker.type } };
+                            if (const auto at = WorldMap::Project(marker.x, marker.y, marker.z)) {
+                                entry.Set("screenX", round(at->x));
+                                entry.Set("screenY", round(at->y));
+                            }
+                            out.push_back(entry);
+                        }
+                        return JsonObject{ { "markers", out } };
+                    }
+                    if (what == "project") {
+                        const auto at = WorldMap::Project(static_cast<float>(a_call.Number("x")), static_cast<float>(a_call.Number("y")), static_cast<float>(a_call.Number("z", 0.0)));
+                        if (!at) {
+                            throw Error("the map isn't open, or the point is behind its camera");
+                        }
+                        return JsonObject{ { "x", round(at->x) }, { "y", round(at->y) }, { "depth", at->depth } };
+                    }
+                    if (what == "cursor") {
+                        const auto markers = WorldMap::Markers(a_call.Text("name"));
+                        auto*      cursor = RE::MenuCursor::GetSingleton();
+                        const auto at = markers.empty() ? std::nullopt : WorldMap::Project(markers.front().x, markers.front().y, markers.front().z);
+                        if (!cursor || !at) {
+                            throw Error("no such marker on the open map's screen");
+                        }
+                        cursor->GetRuntimeData().cursorPosX = at->x;
+                        cursor->GetRuntimeData().cursorPosY = at->y;
+                        return JsonObject{ { "marker", markers.front().name }, { "x", round(at->x) }, { "y", round(at->y) } };
+                    }
+                    if (what != "state") {
+                        throw Error("what is state, open, close, quad, radar, off, set, camera, restore, settings, markers, project or cursor");
+                    }
+                    const auto d = WorldMap::DebugState();
+                    JsonArray  overrides;
+                    for (auto& line : d.overrides) {
+                        overrides.push_back(line);
+                    }
+                    JsonObject out{ { "hooked", d.hooked }, { "open", d.open }, { "postDisplays", d.postDisplays }, { "preDisplays", d.preDisplays },
+                        { "drawn", d.drawn }, { "shapes", d.shapes }, { "cameraFound", d.cameraFound }, { "cameraIsWorldRoot", d.cameraIsWorldRoot },
+                        { "camera", JsonObject{ { "x", round(d.cameraX) }, { "y", round(d.cameraY) }, { "z", round(d.cameraZ) } } },
+                        { "forward", JsonObject{ { "x", d.forwardX }, { "y", d.forwardY }, { "z", d.forwardZ } } },
+                        { "state", d.state }, { "statePosition", JsonObject{ { "x", round(d.stateX) }, { "y", round(d.stateY) }, { "z", round(d.stateZ) } } },
+                        { "target", JsonObject{ { "width", d.targetWidth }, { "height", d.targetHeight }, { "format", d.targetFormat }, { "depth", d.targetDepth },
+                                        { "viewportWidth", d.viewportWidth }, { "viewportHeight", d.viewportHeight } } },
+                        { "overrides", overrides } };
+                    if (auto* cursor = RE::MenuCursor::GetSingleton()) {
+                        out.Set("cursor", JsonObject{ { "x", round(cursor->GetRuntimeData().cursorPosX) }, { "y", round(cursor->GetRuntimeData().cursorPosY) } });
+                    }
+                    return out;
                 });
 
             SkseTestKit::AddCommand("asr.cheat", "<code>", "Types a cheat code for CJ, as its letters (CPKTNWT blows up every vehicle)", [](Call& a_call) -> Json {
@@ -3591,6 +3727,132 @@ namespace AhShitRim::TestKit
                         g_victims.clear();
                     }
                     return out;
+                });
+
+            // A spike for turf (docs/DESIGN.md, Grove Street crew, "No reset"): can a cleared place be kept from resetting at
+            // runtime, and made to reset again? scenarios/turf-noreset.json drives it.
+            SkseTestKit::AddCommand("asr.turf.noreset", "<location> [on=<bool>] [cleared=<bool>] [persist=<bool>] [days=<n>]",
+                "A location (its name, a form id, or here: the player's) with its encounter zones (every zone whose location is it or one "
+                "inside it, and the player's cell's when the cell is inside it): each zone's NeverResets flag and times. on= sets or "
+                "clears NeverResets on them, cleared= marks the location cleared or not, persist=true marks what changed for the save "
+                "(the forms' change flags; NeverResets is lost on a load even so), days= moves Skyrim's clock that many days on first. "
+                "With the player's cell (its zone, detach time) and the living and dead actors in it, the game's hours and the respawn settings",
+                [](Call& a_call) -> Json {
+                    auto*      player = RE::PlayerCharacter::GetSingleton();
+                    const auto spec = a_call.Text("location");
+                    RE::BGSLocation* location = nullptr;
+                    if (spec == "here") {
+                        location = player ? player->GetCurrentLocation() : nullptr;
+                    } else if (spec.starts_with("0x")) {
+                        RE::FormID id = 0;
+                        const auto [end, error] = std::from_chars(spec.data() + 2, spec.data() + spec.size(), id, 16);
+                        location = error == std::errc{} ? RE::TESForm::LookupByID<RE::BGSLocation>(id) : nullptr;
+                    } else if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                        for (auto* candidate : data->GetFormArray<RE::BGSLocation>()) {
+                            if (candidate && candidate->GetName() && spec == candidate->GetName()) {
+                                location = candidate;
+                                break;
+                            }
+                        }
+                    }
+                    if (!location) {
+                        throw Error(std::format("no location {}", spec));
+                    }
+                    auto* calendar = RE::Calendar::GetSingleton();
+                    if (a_call.Has("days")) {
+                        if (!calendar || !calendar->gameDaysPassed) {
+                            throw Error("no calendar yet");
+                        }
+                        const double days = a_call.Number("days");
+                        if (days <= 0.0 || days > 400.0) {
+                            throw Error("days goes from just over 0 to 400");
+                        }
+                        calendar->gameDaysPassed->value += static_cast<float>(days);
+                    }
+                    const bool persist = a_call.Flag("persist", false);
+                    auto*      cell = player ? player->GetParentCell() : nullptr;
+
+                    std::vector<RE::BGSEncounterZone*> zones;
+                    const auto inside = [&](RE::BGSLocation* a_of) { return a_of && (a_of == location || location->IsChild(a_of)); };
+                    if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                        for (auto* zone : data->GetFormArray<RE::BGSEncounterZone>()) {
+                            if (zone && inside(zone->data.location)) {
+                                zones.push_back(zone);
+                            }
+                        }
+                    }
+                    auto* cellZone = cell ? cell->extraList.GetEncounterZone() : nullptr;
+                    if (cellZone && std::ranges::find(zones, cellZone) == zones.end() && inside(cell->GetLocation())) {
+                        zones.push_back(cellZone);
+                    }
+
+                    if (a_call.Has("on")) {
+                        const bool on = a_call.Flag("on", true);
+                        for (auto* zone : zones) {
+                            if (on) {
+                                zone->data.flags.set(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets);
+                            } else {
+                                zone->data.flags.reset(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets);
+                            }
+                            if (persist) {
+                                zone->AddChange(RE::BGSEncounterZone::ChangeFlags::kZoneFlags);
+                            }
+                        }
+                    }
+                    if (a_call.Has("cleared")) {
+                        location->cleared = a_call.Flag("cleared", true);
+                        if (persist) {
+                            location->AddChange(RE::BGSLocation::ChangeFlags::kCleared);
+                        }
+                    }
+
+                    JsonArray zoneRows;
+                    for (auto* zone : zones) {
+                        zoneRows.push_back(JsonObject{ { "id", SkseTestKit::FormId(zone->GetFormID()) },
+                            { "location", zone->data.location ? Json(SkseTestKit::FormId(zone->data.location->GetFormID())) : Json(nullptr) },
+                            { "neverResets", zone->data.flags.all(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets) },
+                            { "flags", static_cast<int>(zone->data.flags.underlying()) }, { "detachTime", static_cast<double>(zone->gameData.detachTime) },
+                            { "attachTime", static_cast<double>(zone->gameData.attachTime) }, { "resetTime", static_cast<double>(zone->gameData.resetTime) },
+                            { "zoneLevel", static_cast<int>(zone->gameData.zoneLevel) }, { "isCells", zone == cellZone } });
+                    }
+
+                    int       alive = 0;
+                    int       dead = 0;
+                    JsonArray living;
+                    if (cell) {
+                        cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+                            auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
+                            if (!actor || actor == player || actor->IsDisabled()) {
+                                return RE::BSContainer::ForEachResult::kContinue;
+                            }
+                            if (actor->IsDead()) {
+                                dead++;
+                            } else {
+                                alive++;
+                                if (living.size() < 12) {
+                                    living.push_back(JsonObject{ { "id", SkseTestKit::FormId(actor->GetFormID()) }, { "name", actor->GetDisplayFullName() } });
+                                }
+                            }
+                            return RE::BSContainer::ForEachResult::kContinue;
+                        });
+                    }
+                    const auto* detach = cell ? cell->extraList.GetByType<RE::ExtraDetachTime>() : nullptr;
+                    const auto  setting = [](const char* a_name) -> Json {
+                        auto* settings = RE::GameSettingCollection::GetSingleton();
+                        auto* found = settings ? settings->GetSetting(a_name) : nullptr;
+                        return found ? Json(static_cast<int>(found->GetInteger())) : Json(nullptr);
+                    };
+                    return JsonObject{ { "location", SkseTestKit::FormId(location->GetFormID()) },
+                        { "name", std::string(location->GetName() ? location->GetName() : "") }, { "cleared", location->IsCleared() },
+                        { "everCleared", location->everCleared }, { "zoneCount", static_cast<int>(zones.size()) }, { "zones", std::move(zoneRows) },
+                        { "neverResets", !zones.empty() && std::ranges::all_of(zones, [](auto* z) { return z->data.flags.all(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets); }) },
+                        { "cell", cell ? Json(std::string(cell->GetFormEditorID())) : Json(nullptr) },
+                        { "cellZone", cellZone ? Json(SkseTestKit::FormId(cellZone->GetFormID())) : Json(nullptr) },
+                        { "cellDetachTime", detach ? Json(static_cast<double>(detach->time)) : Json(nullptr) },
+                        { "cellLocation", cell && cell->GetLocation() ? Json(SkseTestKit::FormId(cell->GetLocation()->GetFormID())) : Json(nullptr) },
+                        { "alive", alive }, { "dead", dead }, { "living", std::move(living) },
+                        { "hoursPassed", calendar ? Json(calendar->GetHoursPassed()) : Json(nullptr) },
+                        { "hoursToRespawnCell", setting("iHoursToRespawnCell") }, { "hoursToRespawnCellCleared", setting("iHoursToRespawnCellCleared") } };
                 });
 
             SkseTestKit::AddCommand("asr.later", "<hours>",
