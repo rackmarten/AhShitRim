@@ -6,7 +6,7 @@
 // reads with the newer fields at their defaults. The wanted level has a record of its own (protocol/cpp/wanted.h).
 //
 // Version history: 1 the handover and the armour; 2 the car; 3 the weapons; 4 the weapon skills; 5 the one-off
-// pickups taken (v27).
+// pickups taken (v27); 6 whether the player's essential flag was AhShitRim's.
 
 #pragma once
 
@@ -22,7 +22,7 @@
 namespace AhShitRim::Cosave
 {
     inline constexpr std::uint32_t kRecordType = 0x4D525341;  // "ASRM"
-    inline constexpr std::uint32_t kVersion = 5;
+    inline constexpr std::uint32_t kVersion = 6;
 
     // The car CJ was in, relative to him; model 0 = on foot.
     struct Car
@@ -48,6 +48,11 @@ namespace AhShitRim::Cosave
         Car     car;
         Arms    weapons;           // version 3
         std::vector<std::uint16_t> pickupsTaken;  // version 5: the one-off pickups CJ took (Pickups::Spot ids)
+        // Version 6: the player base's essential flag was AhShitRim's, set for the handover (Vitals). After a level-up
+        // Skyrim keeps that base's flags in the save, so a load can bring the flag back. An older record says yes: one
+        // saved while the flag was set had it from AhShitRim, the only thing that sets it on the player. That holds with
+        // the handover off too: 0.2.2 left the flag stuck after a level-up, through release and later saves.
+        bool essentialOurs = true;
     };
 
     enum class Result
@@ -64,6 +69,7 @@ namespace AhShitRim::Cosave
     inline constexpr std::size_t kSizeV3 = kSizeV2 + 1 + AhShitRim::Protocol::kWeaponSlotCount * kWeaponBytes;
     inline constexpr std::size_t kSizeV4 = kSizeV3 + AhShitRim::Protocol::kWeaponSkillCount * 2;
     inline constexpr std::size_t kSizeV5 = kSizeV4 + 2;  // and 2 bytes per pickup taken
+    inline constexpr std::size_t kSizeV6 = kSizeV5 + 1;  // the same, the flag after the pickups
     inline constexpr std::uint16_t kSkillMax = 1000;
     inline constexpr std::size_t kPickupsMax = 4096;
 
@@ -114,6 +120,7 @@ namespace AhShitRim::Cosave
         for (std::size_t i = 0; i < taken; ++i) {
             detail::Put(out, a_record.pickupsTaken[i]);
         }
+        detail::Put<std::uint8_t>(out, a_record.essentialOurs ? 1 : 0);
         return out;
     }
 
@@ -126,7 +133,7 @@ namespace AhShitRim::Cosave
             return Result::TooNew;
         }
         if (a_version < 1 || a_size < kSizeV1 || (a_version >= 2 && a_size < kSizeV2) || (a_version >= 3 && a_size < kSizeV3) ||
-            (a_version >= 4 && a_size < kSizeV4) || (a_version >= 5 && a_size < kSizeV5)) {
+            (a_version >= 4 && a_size < kSizeV4) || (a_version >= 5 && a_size < kSizeV5) || (a_version >= 6 && a_size < kSizeV6)) {
             return Result::Short;
         }
         const std::uint8_t* at = a_data;
@@ -171,13 +178,16 @@ namespace AhShitRim::Cosave
         }
         if (a_version >= 5) {
             const auto taken = detail::Get<std::uint16_t>(at);
-            if (taken > kPickupsMax || a_size < kSizeV5 + 2u * taken) {
+            if (taken > kPickupsMax || a_size < (a_version >= 6 ? kSizeV6 : kSizeV5) + 2u * taken) {
                 return Result::Short;
             }
             record.pickupsTaken.resize(taken);
             for (auto& id : record.pickupsTaken) {
                 id = detail::Get<std::uint16_t>(at);
             }
+        }
+        if (a_version >= 6) {
+            record.essentialOurs = (detail::Get<std::uint8_t>(at) & 1) != 0;
         }
         record.armor = record.armor < 0.0f ? 0.0f : record.armor > 100.0f ? 100.0f : record.armor;
         a_out = record;
