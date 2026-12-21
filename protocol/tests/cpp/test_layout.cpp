@@ -92,6 +92,14 @@ TEST_CASE("protocol v30: HUD sounds")
     CHECK(static_cast<std::uint16_t>(MessageType::FrontendSound) == 11);
 }
 
+TEST_CASE("protocol v41: the CLEO switch")
+{
+    CHECK(kProtocolVersion == 41);
+    CHECK(kInputCleoScripts == 0x200);
+    CHECK((kInputCleoScripts & (kInputOwnsPlayer | kInputPaused | kInputFace | kInputScripted | kInputSeated | kInputWasted | kInputWastedCamera | kInputBusted | kInputHostileNear)) == 0);
+    CHECK(sizeof(InputSlot) == 144);
+}
+
 TEST_CASE("protocol v29: CJ talking on his own")
 {
     CHECK(offsetof(InputState, stealthKillCount) == 116);
@@ -408,7 +416,7 @@ TEST_CASE("protocol v38: the knife stealth kill, and every layout change since v
 
 TEST_CASE("protocol v40: the pad's analog driving in the input")
 {
-    CHECK(kProtocolVersion == 40);
+    CHECK(kProtocolVersion >= 40);  // v41 added a flag only
     CHECK(offsetof(InputState, world) == 126);
     CHECK(offsetof(InputState, throttle) == 128);
     CHECK(offsetof(InputState, brake) == 129);
@@ -434,7 +442,7 @@ TEST_CASE("protocol v39: the Grove Street crew's slots after the rings, and the 
 
 TEST_CASE("protocol v40 holds the crew's v39 layout and the pad's: neither moved the other's offsets")
 {
-    CHECK(kProtocolVersion == 40);
+    CHECK(kProtocolVersion >= 40);  // v41 added a flag only
     CHECK(sizeof(InputState) == 136);
     CHECK(offsetof(InputState, throttle) == 128);
     CHECK(sizeof(InputSlot) == 144);

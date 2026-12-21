@@ -2557,6 +2557,13 @@ namespace AhShitRim::TestKit
                         { "dialogueSubtitles", dialogue && dialogue->GetBool() } };
                 });
 
+            SkseTestKit::AddCommand("asr.cleo", "[on=<bool>]",
+                "[Experimental] CleoScripts: whether San Andreas runs the player's CLEO scripts while CJ has the player; on= sets it until the "
+                "game closes. Answers it as it is now",
+                [](Call& a_call) -> Json {
+                    return JsonObject{ { "on", PlayerSync::DebugCleoScripts(a_call.Has("on") ? (a_call.Flag("on") ? 1 : 0) : -1) } };
+                });
+
             SkseTestKit::AddCommand("asr.rename", "<ref> <name...>",
                 "Gives a reference another display name (SetDisplayName, which a save keeps), for text checks: a translated name in the "
                 "activation prompt; answers its name now",

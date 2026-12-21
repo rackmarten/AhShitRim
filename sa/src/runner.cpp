@@ -5,6 +5,7 @@
 #include "chunk_world.h"
 #include "cj_body.h"
 #include "cj_busted.h"
+#include "cleo_run.h"
 #include "cj_cheats.h"
 #include "cj_gear.h"
 #include "cj_pickups.h"
@@ -23,6 +24,8 @@
 #include "vehicle_kinds.h"
 #include "vehicles.h"
 #include "window.h"
+
+#include "cleo_scripts.h"
 
 #include <plugin.h>
 
@@ -122,6 +125,7 @@ namespace AhShitRim::Runner
             Vehicles::Restoration car;
             int           carReadyFrames = 0;
             bool          wasted = false;
+            bool          cleoSwitch = false;  // the last input had kInputCleoScripts ([Experimental] CleoScripts in Skyrim's ini)
             Protocol::InputState lastInput{};  // the last one read, for a frame whose read failed
             std::uint32_t frame = 0;
 
@@ -233,10 +237,17 @@ namespace AhShitRim::Runner
 
         // The mission script never runs. CGame::Initialise runs it once to create the player (and
         // then processes the camera, which needs him), so CJ is created here instead.
+        // Experimental, off unless Skyrim's ini says so ([Experimental] CleoScripts, the input's kInputCleoScripts):
+        // the player's own CLEO scripts run from here, never the game's main or mission script.
         void __cdecl ScriptsProcessHook()
         {
             if (!FindPlayerPed(0)) {
                 Log(CreateCj() ? "runner: CJ created in place of the mission script" : "runner: could not create CJ");
+                return;
+            }
+            CleoRun::OnSwitch(state.cleoSwitch);  // logs the change only; a pause or Wasted forgets nothing
+            if (CleoScripts::ShouldRun(state.cleoSwitch, state.owned, state.paused, state.wasted)) {
+                CleoRun::RunFrame();
             }
         }
 
@@ -361,6 +372,7 @@ namespace AhShitRim::Runner
                 Log(paused ? "runner: a Skyrim menu pauses the game" : "runner: unpaused");
             }
             state.wasted = owned && (a_input.flags & Protocol::kInputWasted) != 0;
+            state.cleoSwitch = (a_input.flags & Protocol::kInputCleoScripts) != 0;
             Vitals::SetWasted(a_ped, state.wasted, state.wasted && (a_input.flags & Protocol::kInputWastedCamera) != 0);
             CjBusted::Set(a_ped, owned && (a_input.flags & Protocol::kInputBusted) != 0);  // v22
             Vehicles::SetSky(a_input.sky, a_input.minuteOfDay);  // v36: the vehicles' lights

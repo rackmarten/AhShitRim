@@ -53,6 +53,7 @@ namespace AhShitRim::PlayerSync
 
     // The load test (debug): whether San Andreas has the player, F10's toggle, and a cheat typed as its letters.
     bool          DebugOwned();
+    bool          DebugCleoScripts(int a_set);  // the test kit (asr.cleo): 1 or 0 sets [Experimental] CleoScripts until the game closes, -1 only reads it
     const char*   DebugControl();   // the test kit: who moves the player (Scene::NameOf: CJ, scripted, seated, dashing)
     std::uint32_t DebugHandover();  // the test kit: the current handover (InputState.handover), to match San Andreas's answers to it
     // The test kit: where vehicle slot a_slot was drawn last (its position, Skyrim world units), its heading (radians, Skyrim's:

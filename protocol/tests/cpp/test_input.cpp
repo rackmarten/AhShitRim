@@ -294,6 +294,18 @@ TEST_CASE("the situations Skyrim sees count on their own, also in a menu; the ho
     CHECK((b.Build(3, true, true).flags & Protocol::kInputHostileNear) == 0);
 }
 
+TEST_CASE("the CLEO switch rides the input only while the player is handed over, and is off unless set")
+{
+    Builder b;
+    CHECK((b.Build(1, true, true).flags & Protocol::kInputCleoScripts) == 0);
+    b.SetCleoScripts(true);
+    CHECK((b.Build(2, true, true).flags & Protocol::kInputCleoScripts) != 0);
+    CHECK((b.Build(3, true, false).flags & Protocol::kInputCleoScripts) != 0);  // a menu has the keys: the scripts go on
+    CHECK((b.Build(4, false, true).flags & Protocol::kInputCleoScripts) == 0);
+    b.SetCleoScripts(false);
+    CHECK((b.Build(5, true, true).flags & Protocol::kInputCleoScripts) == 0);
+}
+
 TEST_CASE("each line asked of CJ counts, with the kind of the latest")
 {
     Builder b;

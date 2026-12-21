@@ -402,6 +402,10 @@ namespace AhShitRim::Input
         void AddShopLeave() { _shopLeaveCount++; }
         void SetHostileNear(bool a_near) { _hostileNear = a_near; }
 
+        // v41: [Experimental] CleoScripts in the ini. Rides every input while Skyrim has handed the player over.
+        void SetCleoScripts(bool a_on) { _cleoScripts = a_on; }
+        bool CleoScripts() const { return _cleoScripts; }
+
         // Everything released, e.g. when ownership ends. Mouse totals keep accumulating.
         void ReleaseAll()
         {
@@ -441,6 +445,9 @@ namespace AhShitRim::Input
             s.shopLeaveCount = _shopLeaveCount;
             if (a_ownsPlayer && _hostileNear) {
                 s.flags |= Protocol::kInputHostileNear;
+            }
+            if (a_ownsPlayer && _cleoScripts) {
+                s.flags |= Protocol::kInputCleoScripts;
             }
             if (!a_live) {
                 return s;
@@ -522,6 +529,7 @@ namespace AhShitRim::Input
         std::uint16_t _shopBuyCount = 0;
         std::uint16_t _shopLeaveCount = 0;
         bool          _hostileNear = false;
+        bool          _cleoScripts = false;
     };
 
     // The San Andreas side: an InputState as CControllerState values (pad mode 0), for CJ on foot or

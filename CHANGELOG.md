@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- An experimental switch to run CLEO scripts with AhShitRim, off by default: `[Experimental] CleoScripts=1` in `AhShitRim.ini`. AhShitRim turns off San Andreas's script engine, so CLEO mods loaded but none of their scripts ran; with the switch on, San Andreas runs the CLEO scripts (never the game's own story script) while CJ has the player. Dances, sitting on the ground and weapons given by a script work. Script text and the cars, people and objects a script makes aren't shown in Skyrim, and a script's coordinates and key checks don't fit Skyrim's world. Each script that runs is named in `AhShitRim.log`, and one that crashes is logged and left alone. Experimental and unsupported; the details are in the install guide's "CLEO mods". Protocol v41 (one flag in the input).
+- A test kit check for it (`scenarios/cleo-scripts.json`, with `asr.cleo` and `scripts/cleo-test-script.py`): CJ stands with the switch off and dances with it on.
+
 ## [0.2.2] - 2026-12-03
 
 Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.

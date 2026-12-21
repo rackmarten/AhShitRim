@@ -187,6 +187,7 @@ never need it). To use it:
    | `asr.walk <points> [gait=] [arrive=] [stuck=] [untilZone=]` | walks CJ (San Andreas's stick, from its camera) through waypoints `x,y; x,y` at `walk`, `run` or `sprint`; fails when he gets no closer for `stuck` seconds; `untilZone=true` stops him (and answers with the `zone`) as soon as Skyrim names a location he walks into | `asr.walk "17400,-47000; 17200,-46800" gait=walk` |
    | `asr.hud` | San Andreas's zone name, vehicle name and help box as drawn last frame (text, alpha, phase) and what became of Skyrim's HUD messages so far (`zones`, `helps`, `hidden`, `kept` (left to Skyrim by `[Hud] RestyleSkyrimText=0`), the last of each (`lastKept` too), `lastRule`, and `restyled`), and the player's Skyrim location (`location`); for `wait until=... for=asr.hud` | `asr.hud` |
    | `asr.restyle [on=<bool>]` | `[Hud] RestyleSkyrimText` until the game closes (`on=false`: Skyrim's text stays in Skyrim's HUD and font); answers it and Skyrim's subtitle settings as they are | `asr.restyle on=false` |
+   | `asr.cleo [on=<bool>]` | `[Experimental] CleoScripts` until the game closes (`on=true`: San Andreas runs the player's CLEO scripts while CJ has the player); answers it as it is | `asr.cleo on=true` |
    | `asr.rename <ref> <name...>` | gives a reference another display name (a translated name for the activation prompt); a save keeps it, so don't save in a session that used it; answers its name | `asr.rename 1348C Şahin Ağaoğlu` |
    | `asr.places` | every hold's and city's location Wasted's temples and the guards' holds go by (`wasted.h`, `wanted.h`): its form id, whether this game has it, its name, parent, temple and hold; the player's location chain, the temple Wasted would use now (`temple`), the player's cell, the Helgen intro quest (`introQuest` MQ101, `introRunning`) and `wasted` | `asr.places` |
    | `asr.notify <text...>` | shows a Skyrim notification through Skyrim's HUD; answers `action` `hidden`, `help` or `kept`, with the rule | `asr.notify Iron Sword added` |
@@ -300,6 +301,10 @@ doesn't: don't run it while a test session holds the lock.
 
 A release never carries the kit: CI never fetches the submodule, and `scripts/package.ps1` builds the SKSE plugin
 again with `-NoTestKit` and refuses a DLL that still has the kit's strings in it.
+
+### CLEO test installs
+
+`scenarios/cleo-scripts.json` checks the experimental CLEO switch and needs CLEO 4 in the test San Andreas (the one `SaPath` in `local.props` names; never the copy you play). Get CLEO only from [its release page](https://github.com/cleolibrary/CLEO4/releases) (`CLEO4.zip`, 4.4.4 was tried). Copy `CLEO.asi`, `bass.dll` and the `cleo` folder into it (the game already has its own ASI loader, so not `vorbisFile.dll` and `vorbisHooked.dll`), and write the test script with `python scripts/cleo-test-script.py <San Andreas>\cleo` (no CLEO compiler needed: it is assembled byte by byte). Take a hash list of the folder first and compare it after, since a test session's own files (`AhShitRim.log`, which the game rewrites every run) are the only ones allowed to differ: delete `CLEO.asi`, `bass.dll`, `cleo`, `cleo.log` and anything else CLEO wrote, and stop the session (`scripts/skytest.ps1 stop`).
 
 ### Testing on Skyrim Special Edition 1.5.97
 
@@ -498,6 +503,7 @@ Every `RELOCATION_ID` and `VariantID` in `skse/src` and in CommonLibSSE-NG was a
 - CMake with the **Visual Studio 2022 generator, `-A Win32`** (preset `x86`): the game is 32-bit, and the VS generator picks the x86 compiler itself, so no second developer shell is needed. Output is `sa/build/<Configuration>/AhShitRim.asi`.
 - **plugin-sdk:** [`DK22Pac/plugin-sdk`](https://github.com/DK22Pac/plugin-sdk) as a submodule at `sa/extern/plugin-sdk` (it has no release tags; the submodule pins a commit). `sa/cmake/plugin_sa.cmake` builds its `plugin_sa` static library from the sources with the same defines as the SDK's own premake project (`GTASA`, `PLUGIN_SGV_10US`, `RW`, ...), static CRT, `/std:c++latest`.
 - To bump plugin-sdk: `git -C sa/extern/plugin-sdk pull origin master`, rebuild, and check the version detection still logs `1.0 US`.
+- **CLEO's scripts** ([Experimental] `CleoScripts`, off by default; docs/DESIGN.md, "CLEO scripts"): `sa/src/cleo_run.cpp` runs them from the script engine's hook, with the rules in `protocol/cpp/cleo_scripts.h` (game-free, tested).
 - The link code (`protocol/cpp/link.cpp`) compiles into the ASI as 32-bit code. The protocol header's `static_assert`s run there too, so a layout that differs between 32-bit and 64-bit fails the build.
 
 ## Troubleshooting

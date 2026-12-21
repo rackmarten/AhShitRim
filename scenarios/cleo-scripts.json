@@ -1,0 +1,34 @@
+// The experimental CLEO switch ([Experimental] CleoScripts, off by default; docs/INSTALL.md, "CLEO mods"). Needs CLEO 4
+// in the test San Andreas (SaPath in local.props, never the game you play) and the test script from
+// `python scripts/cleo-test-script.py <that San Andreas>\cleo` (asr_dance.cs: CJ dances as soon as the script runs, and
+// nothing else). Take both out afterwards: docs/DEV_SETUP.md, "CLEO test installs".
+// CJ takes the player in Riverwood with the switch off (asr.cleo on=false): no script runs, so after 5 s he still stands
+// there. With it on, the same script plays its dance on him, and the two shots of him differ (the dance moves his
+// whole body: his skeleton goes to Skyrim every frame like any other pose; measured 14% of the pixels round him brighter and 15% darker, a standing CJ against a dancing one). The San Andreas log says which script ran
+// ("cleo: script "asr_dan" runs", the name cut to 7 letters) and only after the switch went on. Shots of both, to be looked at.
+// scripts/skytest.ps1 run scenarios/cleo-scripts.json (scenarios/README.md).
+{
+  "name": "cleo-scripts",
+  "steps": [
+    { "label": "to Riverwood", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "Skyrim's player healthy", "cmd": "console", "command": "player.restoreav health 10000" },
+    { "label": "the switch off, as it is by default", "cmd": "asr.cleo", "on": false, "expect": "on == false" },
+    { "label": "Skyrim has the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "CJ takes it", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "San Andreas builds CJ's ground", "cmd": "wait", "seconds": 3 },
+    { "label": "CJ stands", "cmd": "asr.standing", "expect": "standing == true" },
+    { "label": "the script would have started long ago: nothing runs", "cmd": "wait", "seconds": 5 },
+    { "cmd": "screenshot", "name": "cleo-off", "camera": "orbit asr.cj: yaw=150 distance=220 pitch=10 height=100" },
+
+    { "label": "the switch on", "cmd": "asr.cleo", "on": true, "expect": "on == true" },
+    { "label": "the script waits 2 s before it dances", "cmd": "wait", "seconds": 6 },
+    { "cmd": "screenshot", "name": "cleo-on", "camera": "orbit asr.cj: yaw=150 distance=220 pitch=10 height=100" },
+    { "label": "CJ dances: he looks different from standing", "cmd": "compare", "a": "cleo-off", "b": "cleo-on",
+      "regions": [ { "name": "cj", "at": "asr.cj:", "worldRadius": 100 } ],
+      "expect": ["regions.0.darker > 0.05", "regions.0.brighter > 0.05"] },
+
+    { "label": "Skyrim has the player back: the switch goes with it", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "the switch off again", "cmd": "asr.cleo", "on": false, "expect": "on == false" }
+  ]
+}
