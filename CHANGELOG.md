@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- F10 never fails silently any more. With San Andreas not answering (not running, or its `AhShitRim.asi` not loaded, or closed since), F10 opens a message box in Skyrim that says so, says to close Skyrim and start both games with `Start AhShitRim.bat`, and points at the install guide. A version mismatch between the two halves still gets its own message. A test kit check for it (`scenarios/f10-not-connected.json`, run in a session with Skyrim alone).
+- The launcher now waits for SKSE to load AhShitRim after it starts Skyrim (up to 90 seconds) and says so, or says why not in red: Skyrim started without SKSE, SKSE refused the plugin (its own reason, from `skse64.log`) or didn't see it among its plugins. Where the plugin can't load at all nothing in game can tell you; the launcher is the one place that can.
+
+### Changed
+
+- The install guide starts with the whole install as one ordered list from nothing (which Skyrim versions, SKSE, Address Library, which San Andreas, extracting the zip, starting through the launcher), and has an "F10 does nothing" section that goes through the causes in order. The README's install part says to start the games with `Start AhShitRim.bat` and never from Steam, and names the San Andreas edition that works and the one that doesn't.
+
 ## [0.2.2] - 2026-12-03
 
 Fixes from players: the arcane enchanter that wouldn't let go of the player, Skyrim's own text for translated games (a Turkish player's letters came out garbled in San Andreas's font), and Wasted's temples in a translated Skyrim.
