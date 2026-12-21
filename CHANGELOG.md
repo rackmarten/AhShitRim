@@ -8,8 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- F10 never fails silently any more. With San Andreas not answering (not running, or its `AhShitRim.asi` not loaded, or closed since), F10 opens a message box in Skyrim that says so, says to close Skyrim and start both games with `Start AhShitRim.bat`, and points at the install guide. A version mismatch between the two halves still gets its own message. A test kit check for it (`scenarios/f10-not-connected.json`, run in a session with Skyrim alone).
+- The launcher now waits for SKSE to load AhShitRim after it starts Skyrim (up to 90 seconds) and says so, or says why not in red: Skyrim started without SKSE, SKSE refused the plugin (its own reason, from `skse64.log`) or didn't see it among its plugins. Where the plugin can't load at all nothing in game can tell you; the launcher is the one place that can.
+- `asr.map`, a test kit command for drawing under Skyrim's world map: a picture (a flat test square, or San Andreas's radar map) at a place's world corners, drawn after the map's 3D scene and before its markers, cursor and bar, so it pans and zooms with the map and the markers stay clickable. It can also hold the map camera straight down (`asr.map camera pitch=90` before opening the map), slow the map's panning, list the map markers and move the map cursor to one, and puts all of it back when the map closes. Nothing changes for players: it's a groundwork check for a territory map, and nothing hooks the map until the command is used.
 - An experimental switch to run CLEO scripts with AhShitRim, off by default: `[Experimental] CleoScripts=1` in `AhShitRim.ini`. AhShitRim turns off San Andreas's script engine, so CLEO mods loaded but none of their scripts ran; with the switch on, San Andreas runs the CLEO scripts (never the game's own story script) while CJ has the player. Dances, sitting on the ground and weapons given by a script work. Script text and the cars, people and objects a script makes aren't shown in Skyrim, and a script's coordinates and key checks don't fit Skyrim's world. Each script that runs is named in `AhShitRim.log`, and one that crashes is logged and left alone. Experimental and unsupported; the details are in the install guide's "CLEO mods". Protocol v41 (one flag in the input).
 - A test kit check for it (`scenarios/cleo-scripts.json`, with `asr.cleo` and `scripts/cleo-test-script.py`): CJ stands with the switch off and dances with it on.
+
+### Changed
+
+- The install guide starts with the whole install as one ordered list from nothing (which Skyrim versions, SKSE, Address Library, which San Andreas, extracting the zip, starting through the launcher), and has an "F10 does nothing" section that goes through the causes in order. The README's install part says to start the games with `Start AhShitRim.bat` and never from Steam, and names the San Andreas edition that works and the one that doesn't.
 
 ## [0.2.2] - 2026-12-03
 

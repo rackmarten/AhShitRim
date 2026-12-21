@@ -388,7 +388,47 @@ if ($source.Mode -eq 'Mo2') {
     Write-Host 'Starting Skyrim (SKSE)'
     Start-Process -WorkingDirectory $skyrim (Join-Path $skyrim 'skse64_loader.exe')
 }
+
+# --- Did SKSE load AhShitRim? ---------------------------------------------------------------
+
+# A log Skyrim still has open for writing ($null when it can't be read just now).
+function Read-SharedText($path) {
+    try {
+        $stream = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+        try { return (New-Object IO.StreamReader $stream).ReadToEnd() } finally { $stream.Dispose() }
+    } catch { return $null }
+}
+
+# Without the plugin there's no in-game message, so say here when Skyrim started without SKSE or SKSE
+# refused the plugin. SKSE writes skse64.log in Documents\My Games\Skyrim Special Edition*\SKSE.
+$skyrimStarted = (Get-Date).AddSeconds(-5)  # a log from before this start is a previous run's
+Write-Host 'Waiting for SKSE to load AhShitRim (up to 90 seconds)'
+$skseLogDirs = @(Get-ChildItem -Directory -Path (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games') -Filter 'Skyrim Special Edition*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'SKSE' })
+$loadDeadline = $skyrimStarted.AddSeconds(90)
+do {
+    Start-Sleep -Seconds 1
+    $fresh = { param($name) foreach ($dir in $skseLogDirs) { $file = Join-Path $dir $name; if ((Test-Path $file) -and (Get-Item $file).LastWriteTime -ge $skyrimStarted) { $file } } }
+    $skseLog = & $fresh 'skse64.log' | Select-Object -First 1
+    $ownLog = & $fresh 'AhShitRim.log' | Select-Object -First 1
+    $skseText = if ($skseLog) { Read-SharedText $skseLog }
+    $ownText = if ($ownLog) { Read-SharedText $ownLog }
+    $status = Get-PluginLoadStatus $skseText ([bool] ($ownText -match 'AhShitRim loaded')) ((Get-Date) -ge $loadDeadline)
+    # Skyrim crashed or was closed before SKSE got to say anything: no point waiting out the 90 seconds.
+    if (-not $status.Done -and (Get-Date) -gt $skyrimStarted.AddSeconds(30) -and -not (Get-Process SkyrimSE -ErrorAction SilentlyContinue)) {
+        $status = [pscustomobject] @{ Done = $true; Problem = "Skyrim closed before AhShitRim had loaded. If it crashed, its log is $(if ($skseLogDirs) { Join-Path $skseLogDirs[0] 'AhShitRim.log' } else { 'in Documents\My Games\Skyrim Special Edition\SKSE' }) (see $($Links.Install), 'F10 does nothing')." }
+    }
+} until ($status.Done)
+if ($status.Problem) {
+    Write-Host ''
+    Write-Host $status.Problem -ForegroundColor Red
+    Write-Host 'Close Skyrim, fix that, and run this launcher again.' -ForegroundColor Red
+    Read-Host 'Press Enter to close this window' | Out-Null
+    exit 1
+}
+Write-Host 'AhShitRim is loaded in Skyrim.' -ForegroundColor Green
 Write-Host ''
 Write-Host 'Load a save in Skyrim (or start a new game) and press F10 to hand the player to San Andreas.' -ForegroundColor Green
+Write-Host 'If F10 shows a message instead, it says what to fix; docs\INSTALL.md, "F10 does nothing", has the rest.'
 Write-Host 'This window closes in 15 seconds.'
 Start-Sleep -Seconds 15

@@ -10,6 +10,19 @@ The release zip has:
 - `San Andreas\scripts\AhShitRim.asi`, San Andreas's part, which the launcher copies into San Andreas.
 - This guide.
 
+## The short version
+
+From nothing to CJ, in order. Each step is explained below; if one doesn't match what you have, that's the one to read.
+
+1. **Skyrim Special Edition** on Steam (the Anniversary Edition upgrade is fine too). Start it once from Steam so it makes its settings folder, then quit. Find its version: right-click `SkyrimSE.exe` in its folder > Properties > Details > File version. It has to be **1.5.97** or **1.6.317 or later** (Steam's current one is fine). Anything older: let Steam update it.
+2. **SKSE64** for that exact version, from <https://skse.silverlock.org>: copy `skse64_loader.exe` and the `skse64_*.dll` files next to `SkyrimSE.exe`.
+3. **Address Library for SKSE Plugins** for the same edition, from <https://www.nexusmods.com/skyrimspecialedition/mods/32444>.
+4. **Grand Theft Auto: San Andreas**, the classic one on Steam. Not "Grand Theft Auto: The Trilogy – The Definitive Edition": that's a different engine and can't work. The launcher makes its own copy and downgrades it to the **1.0 US** version AhShitRim needs, so your Steam install stays as it is.
+5. **Download the release zip and extract it** (right-click > Extract All) into a folder of its own, for example `C:\Games\AhShitRim`. Don't run it from inside the zip, and don't put it inside Skyrim's or San Andreas's folder or Program Files.
+6. **Close both games**, then double-click `Start AhShitRim.bat`. The first time it walks you through San Andreas's setup (section 2).
+7. **Always start the games with `Start AhShitRim.bat`**, never with Steam's Play button. Without it San Andreas isn't running, and Skyrim without SKSE doesn't load AhShitRim at all. The launcher checks both games, starts them and tells you if something's wrong.
+8. In Skyrim, load a save (or start a new game) and press **F10**. If nothing happens or a message appears, see [F10 does nothing](#f10-does-nothing).
+
 ## 1. Before you start
 
 1. Install **The Elder Scrolls V: Skyrim Special Edition** from Steam, with the Anniversary upgrade if you own it, and keep it on the latest Steam version. To stop Steam updating it behind your back: Steam > Skyrim > Properties > Updates > "Only update this game when I launch it".
@@ -60,11 +73,12 @@ Either way, AhShitRim has no `.esp`: there's nothing to add to the load order.
 ## 4. Every launch
 
 1. Close both games and double-click `Start AhShitRim.bat`.
-2. It checks Skyrim's version, SKSE, Address Library and AhShitRim's Skyrim part, then that `gta_sa.exe` is 1.0 US and the ASI loader is there. If Steam undid the downgrade or the ASI loader is gone, it offers setup's step again. It also applies the downgrader's **4GB patch** (Large Address Aware) to the plain 1.0 US exe, as AhShitRim is tested with it: only that one bit in the exe, and only when the result is the known 1.0 US exe with the 4GB flag. Anything else missing is listed in red with where to get it, and for SKSE or Address Library it offers to open their download pages; fix it and run it again.
+2. It checks Skyrim's version (1.5.97, or 1.6.317 and later), SKSE, Address Library and AhShitRim's Skyrim part, then that `gta_sa.exe` is 1.0 US and the ASI loader is there. If Steam undid the downgrade or the ASI loader is gone, it offers setup's step again. It also applies the downgrader's **4GB patch** (Large Address Aware) to the plain 1.0 US exe, as AhShitRim is tested with it: only that one bit in the exe, and only when the result is the known 1.0 US exe with the 4GB flag. Anything else missing is listed in red with where to get it, and for SKSE or Address Library it offers to open their download pages; fix it and run it again.
 3. It copies `AhShitRim.asi` into San Andreas's `scripts` folder and tells AhShitRim where San Andreas is (`Data\SKSE\Plugins\AhShitRim.ini` in Skyrim's folder, which it writes; F11 screenshots go to `Screenshots` next to the launcher).
    It also paints the radar's San Andreas-style map of Skyrim from your own plugins into `Documents\My Games\AhShitRim` (a few seconds the first time, then again only when your plugins change).
 4. It starts San Andreas, which stays minimized, and waits until it's ready (up to two minutes).
 5. Then it starts Skyrim through SKSE. With **Mod Organizer 2**, it starts Skyrim through MO2, so Skyrim sees MO2's mods: it asks MO2 to run the instance's SKSE executable (the one pointing at this Skyrim's `skse64_loader.exe`), whether MO2 is open already or not. The first time, it may ask where `ModOrganizer.exe` is. If the instance has no SKSE executable, it says so and leaves it to you: start **SKSE** from MO2's executables list.
+6. It waits (up to 90 seconds) until SKSE has loaded AhShitRim in Skyrim, and says so. If Skyrim started without SKSE, or SKSE refused the plugin, it says why in red, as there's no way to tell from inside the game: nothing of AhShitRim runs then.
 
 Leave San Andreas minimized while you play. Closing it hands the player back to Skyrim.
 
@@ -152,9 +166,20 @@ It's a switch for the curious, not a feature: scripts written for the game's own
 - **San Andreas closes or crashes at start**: another ASI mod is the usual suspect. Only SilentPatch and the ASI loader are tested; move other `.asi` files out of the San Andreas folder and its `scripts` folder.
 - **"The Skyrim plugin ... is AhShitRim X (link version N), but San Andreas's ... is ..."**: the two halves come from different releases (often a leftover from an older install) and can't talk to each other. Replace the file the message names with the one from the same release zip as the other, then run the launcher again.
 - **In Skyrim: "AhShitRim: San Andreas has version N, Skyrim has version M. Install the same version in both"**: the same, found while playing. Update the file it names (San Andreas's `scripts\AhShitRim.asi`, or the Skyrim plugin `AhShitRim.dll`) and restart only that game: the other one links up by itself once both match. San Andreas's `scripts\AhShitRim.log` says `protocol mismatch` meanwhile.
-- **F10 does nothing**: San Andreas isn't running or AhShitRim isn't loaded in Skyrim. Check `Documents\My Games\Skyrim Special Edition\SKSE\AhShitRim.log` for `link up`, and that the launcher got San Andreas ready.
+- **F10 does nothing, or shows a message about San Andreas**: see [F10 does nothing](#f10-does-nothing) below.
 - **No San Andreas HUD in Skyrim**: `Data\SKSE\Plugins\AhShitRim.ini` doesn't point at San Andreas. Run the launcher again, it rewrites it.
 - **Both games go silent and stay silent**: if your sound comes from the monitor's speakers (HDMI or DisplayPort audio), the display turning off takes that audio device with it, and neither game reconnects when it comes back; restart both games to get sound again. While San Andreas has the player, AhShitRim keeps the display on, but with Skyrim in control (or the screen locked) Windows's display timeout still applies. Headphones or speakers on the PC's own audio jack don't go away, or set "Turn off my screen" in Windows's power settings to Never while you play.
 - **Skyrim crashes at start, or SKSE says the plugin is incompatible**: the game updated. Update SKSE and Address Library to match.
+
+### F10 does nothing
+
+F10 should always do something: hand the player to CJ, or say why it can't. Go through these in order.
+
+1. **A message box appears** when you press F10. Read it, it names the problem:
+   - *"San Andreas isn't running, or AhShitRim isn't loaded in it"* or *"has closed or stopped answering"*: close Skyrim and start both games with `Start AhShitRim.bat`. If San Andreas runs (a `gta_sa.exe` in Task Manager) and the message stays, its `scripts\AhShitRim.log` says why: no such file means the ASI loader isn't loading `scripts\AhShitRim.asi` (reinstall it from the downgrader's mod list), and a log that says the exe version isn't supported means San Andreas isn't 1.0 US (run the launcher, it downgrades it).
+   - *"San Andreas has version N, Skyrim has version M"*: the two halves are from different releases, see above.
+2. **No message, and the launcher said "AhShitRim is loaded in Skyrim"**: the Skyrim part is fine, so look at where you are. F10 does nothing in the main menu or a loading screen, and while Skyrim's own cutscene or Helgen's intro holds the controls. Load a save, wait for control, and try again.
+3. **No message, and the launcher didn't say that**: AhShitRim isn't loaded in Skyrim. The launcher tells you why when it waits for SKSE (it waits up to 90 seconds after starting Skyrim): *started without SKSE* means Skyrim was started another way (Steam's Play button, a shortcut to `SkyrimSE.exe`), so start it from the launcher; *found AhShitRim.dll but didn't load it* names SKSE's reason, usually that SKSE or Address Library is for another Skyrim version (Steam updated Skyrim: get the new SKSE build and Address Library file, section 1); *wasn't among its plugins* means the plugin isn't where SKSE looks (with Mod Organizer 2, the AhShitRim mod has to be ticked in the profile you started, and you have to start SKSE from MO2).
+4. **Started Skyrim some other way and no launcher window to read?** Open `Documents\My Games\Skyrim Special Edition\SKSE\skse64.log` and look for the line about `AhShitRim.dll`: `loaded correctly` is good, anything else is the reason. No `skse64.log` newer than your last start means SKSE didn't run. `AhShitRim.log` next to it exists only when the plugin loaded.
 
 The logs: Skyrim's in `Documents\My Games\Skyrim Special Edition\SKSE\AhShitRim.log` (the last two runs' beside it as `AhShitRim.1.log` and `AhShitRim.2.log`, so a crash's log survives starting the game again), San Andreas's in its `scripts\AhShitRim.log`.
