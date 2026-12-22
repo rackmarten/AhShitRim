@@ -151,6 +151,8 @@ While CJ has the player, San Andreas's radar stands in for Skyrim's compass, bot
 
 The map is a San Andreas-style map of Skyrim the launcher paints from your own plugins when it starts (`radar-map.png` and `radar-map.json` in `Documents\My Games\AhShitRim`); without it the radar shows plain grey ground.
 
+Skyrim's own map (in Tab's menu) shows the same picture while CJ has the player, seen straight down, with the zones Grove Street holds painted green. Its markers, quest targets, waypoint, fast travel, zoom and local map work as ever. Without the picture, for the Dragonborn and on Solstheim it's Skyrim's usual map.
+
 ## Wanted level and Busted
 
 While CJ has the player, crime works like San Andreas's: stars only, one wanted level for all of Skyrim, and nobody remembers once it's over. Skyrim keeps no bounty on CJ (a crime's bounty is wiped as it comes, and becomes stars), so guards only fight him while stars show. Back as the Dragonborn (F10), Skyrim's own crime works as usual.

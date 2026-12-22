@@ -70,8 +70,8 @@ namespace AhShitRim::Overlay
 
     // Draws a_shapes now, into whatever render target Skyrim has bound (in the middle of its frame, as a
     // menu draws: the world map's picture under MapMenu's movie), its state put back after. The corners are
-    // back buffer pixels, stretched to the viewport Skyrim has set. False before the first Present, or with no
-    // target bound. On the thread that presents (in SE and AE the main thread, as menus draw there too).
+    // back buffer pixels, stretched to the viewport Skyrim has set. False before the first Present, with no
+    // target bound, or off the thread that presents (in SE and AE the main thread, as menus draw there too).
     bool DrawNow(const std::vector<Shape>& a_shapes, Target* a_target = nullptr);
 
     // The back buffer's size at the last Present; false before the first one.

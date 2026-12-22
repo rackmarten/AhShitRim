@@ -16,6 +16,7 @@
 #include "hud/Overlay.h"
 #include "hud/SaHud.h"
 #include "hud/SkyrimMessages.h"
+#include "hud/WorldMap.h"
 #include "input.h"
 #include "knock.h"
 #include "look_sensitivity.h"
@@ -1536,6 +1537,7 @@ namespace AhShitRim::PlayerSync
                 GunRewards::Update();
                 Respawns::Update(state.owned, a_delta);
                 Turf::Update(state.owned, a_delta);
+                WorldMap::Update(state.owned);
                 if (a_delta > 0.0f) {
                     // A quest's title or its mission passed, CJ's intro line: San Andreas plays the sound, whoever has the player.
                     if (const auto cue = Missions::Update(a_delta)) {
@@ -2213,6 +2215,7 @@ namespace AhShitRim::PlayerSync
         GunRewards::OnGameLoad();
         Respawns::OnGameLoad();
         Turf::OnGameLoad();
+        WorldMap::OnGameLoad();
         Missions::OnGameLoad();
         Release("game loading", true);
         CheatCodes::OnGameLoad();

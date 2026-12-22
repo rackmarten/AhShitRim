@@ -2,50 +2,41 @@
 
 #include "hud/Overlay.h"
 #include "hud/SaHud.h"
+#include "player/Turf.h"
+#include "territory_map.h"
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
-#include <format>
-#include <mutex>
+#include <cmath>
+#include <optional>
+#include <span>
 
 namespace AhShitRim::WorldMap
 {
     namespace
     {
-        // The main thread sets these (the test kit's commands); MapMenu's PostDisplay reads them. In SE and AE both
-        // run on the main thread, as do the menu event sink and Present; the lock keeps it safe if that changes.
-        std::mutex lock;
-        Picture    picture = Picture::Off;
-        Area       area;
-        bool       after = false;
-        int        grid = 16;
-        Debug      debug;
+        constexpr int   kCells = 16;           // the picture's patches a side
+        constexpr float kStraightDown = 90.0f;  // the map camera's pitch, degrees
 
-        struct Saved
+        // Main thread.
+        struct State
         {
-            RE::Setting*      setting = nullptr;
-            RE::Setting::Data value;
-            std::string       name;
-        };
-        std::vector<Saved> saved;  // main thread
+            bool  cj = false;  // San Andreas has the player
+            Debug debug;
+            // Tamriel's map camera data as the plugins have it, while ours is in its place.
+            std::optional<RE::WORLD_MAP_DATA::CameraData> camera;
+            std::optional<RE::NiFrustum>                  frustum;    // the map camera's own, while ours is in its place
+            RE::NiPointer<RE::NiCamera>                   flattened;  // the camera it's for
+        } state;
 
-        struct SavedCamera
-        {
-            RE::TESWorldSpace*             worldSpace = nullptr;
-            RE::WORLD_MAP_DATA::CameraData value;
-        };
-        std::optional<SavedCamera> savedCamera;  // main thread
+        RE::TESWorldSpace* Tamriel() { return RE::TESForm::LookupByID<RE::TESWorldSpace>(Turf::kTamriel); }
 
         bool Contains(std::string_view a_text, std::string_view a_match)
         {
-            if (a_match.empty()) {
-                return true;
-            }
             const auto it = std::search(a_text.begin(), a_text.end(), a_match.begin(), a_match.end(), [](char a, char b) {
                 return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
             });
-            return it != a_text.end();
+            return a_match.empty() || it != a_text.end();
         }
 
         RE::NiCamera* FindCamera(RE::NiAVObject* a_object, int a_depth = 0)
@@ -77,8 +68,105 @@ namespace AhShitRim::WorldMap
 
         RE::NiCamera* MapCameraOf(RE::MapMenu* a_menu)
         {
-            return a_menu ? FindCamera(a_menu->GetRuntimeData2()->camera.cameraRoot.get()) : nullptr;
+            auto* data = a_menu ? a_menu->GetRuntimeData2() : nullptr;
+            return data ? FindCamera(data->camera.cameraRoot.get()) : nullptr;
         }
+
+        // The worldspace whose map a_worldSpace shows: a walled city's is its parent's.
+        RE::TESWorldSpace* MapOf(RE::TESWorldSpace* a_worldSpace)
+        {
+            while (a_worldSpace && a_worldSpace->parentWorld && a_worldSpace->parentUseFlags.any(RE::TESWorldSpace::ParentUseFlag::kUseMapData)) {
+                a_worldSpace = a_worldSpace->parentWorld;
+            }
+            return a_worldSpace;
+        }
+
+        bool LocalMapUp(RE::MapMenu* a_menu)
+        {
+            auto* data = a_menu ? a_menu->GetRuntimeData() : nullptr;
+            return data && data->localMapMenu.GetRuntimeData().showingMap;
+        }
+
+        std::optional<Radar::MapBounds> Bounds(std::uint32_t& a_texture)
+        {
+            Radar::MapBounds bounds;
+            return SaHud::RadarMap(a_texture, bounds.left, bounds.top, bounds.right, bounds.bottom) ? std::optional(bounds) : std::nullopt;
+        }
+
+        // Whether the open map is ours to draw: Tamriel's world map, while CJ has the player and there's a picture.
+        bool Ours(RE::MapMenu* a_menu)
+        {
+            std::uint32_t texture = 0;
+            auto*         data = a_menu ? a_menu->GetRuntimeData2() : nullptr;
+            auto*         shown = data ? MapOf(data->camera.worldSpace) : nullptr;
+            return state.cj && shown && shown->GetFormID() == Turf::kTamriel && Bounds(texture);
+        }
+
+        // ---- The camera ----
+
+        void HoldCamera()
+        {
+            std::uint32_t texture = 0;
+            auto*         tamriel = Tamriel();
+            if (!state.cj || !tamriel || !Bounds(texture)) {
+                return;
+            }
+            auto& data = tamriel->worldMapData.cameraData;
+            if (!state.camera) {
+                state.camera = data;
+            }
+            data.initialPitch = kStraightDown;
+            data.maxHeight = (std::max)(state.camera->maxHeight, TerritoryMap::kFarthest);
+        }
+
+        // The camera's own frustum, with its perspective, back in it.
+        void Unflatten()
+        {
+            if (state.frustum && state.flattened && state.flattened->GetRuntimeData2().viewFrustum.bOrtho) {
+                state.flattened->GetRuntimeData2().viewFrustum = *state.frustum;
+                RE::NiUpdateData update;
+                state.flattened->Update(update);
+            }
+            state.frustum.reset();
+            state.flattened.reset();
+        }
+
+        // Takes the perspective out of the map's camera (TerritoryMap::FlatHalf): the markers, the cursor's pick and the
+        // picture all go through it.
+        void Flatten(RE::NiCamera* a_camera)
+        {
+            auto& frustum = a_camera->GetRuntimeData2().viewFrustum;
+            if (state.flattened.get() != a_camera) {
+                Unflatten();
+            }
+            if (!frustum.bOrtho) {
+                state.frustum = frustum;
+                state.flattened.reset(a_camera);
+            }
+            if (!state.frustum) {
+                return;
+            }
+            const float height = a_camera->world.translate.z;
+            const float x = TerritoryMap::FlatHalf(state.frustum->fRight, height), y = TerritoryMap::FlatHalf(state.frustum->fTop, height);
+            frustum.fLeft = -x;
+            frustum.fRight = x;
+            frustum.fTop = y;
+            frustum.fBottom = -y;
+            frustum.bOrtho = true;
+            RE::NiUpdateData update;
+            a_camera->Update(update);
+        }
+
+        void LetGoOfCamera()
+        {
+            if (auto* tamriel = state.camera ? Tamriel() : nullptr) {
+                tamriel->worldMapData.cameraData = *state.camera;
+            }
+            state.camera.reset();
+            Unflatten();
+        }
+
+        // ---- Drawing ----
 
         std::optional<ScreenPoint> ProjectWith(RE::NiCamera* a_camera, const RE::NiPoint3& a_point, float a_width, float a_height)
         {
@@ -89,329 +177,157 @@ namespace AhShitRim::WorldMap
             return ScreenPoint{ x * a_width, (1.0f - y) * a_height, z };
         }
 
-        // The picture as shapes: a grid over the area, each corner through the camera, so a tilted camera stays close
-        // to the perspective it would have as one textured plane.
-        std::vector<Overlay::Shape> Shapes(RE::NiCamera* a_camera, Picture a_picture, const Area& a_area, int a_grid)
+        std::uint32_t Packed(HudLayout::Colour a_colour)
         {
-            float width = 0, height = 0;
-            if (!Overlay::ScreenSize(width, height)) {
-                return {};
-            }
-            Area          at = a_area;
-            std::uint32_t texture = Overlay::kWhite, colour = 0x9000FF00;  // green, a little see-through
-            if (a_picture == Picture::Radar) {
-                if (!SaHud::RadarMap(texture, at.left, at.top, at.right, at.bottom)) {
-                    return {};
-                }
-                colour = 0xD0FFFFFF;
-            }
-            const int                   cells = std::clamp(a_grid, 1, 64);
-            std::vector<Overlay::Shape> out;
-            out.reserve(static_cast<std::size_t>(cells * cells));
-            std::vector<std::optional<ScreenPoint>> points(static_cast<std::size_t>((cells + 1) * (cells + 1)));
-            for (int j = 0; j <= cells; j++) {
-                for (int i = 0; i <= cells; i++) {
-                    const float u = static_cast<float>(i) / cells, v = static_cast<float>(j) / cells;
-                    const RE::NiPoint3 world{ at.left + u * (at.right - at.left), at.top + v * (at.bottom - at.top), at.z };
-                    points[static_cast<std::size_t>(j * (cells + 1) + i)] = ProjectWith(a_camera, world, width, height);
-                }
-            }
-            for (int j = 0; j < cells; j++) {
-                for (int i = 0; i < cells; i++) {
-                    const int corner[4][2] = { { i, j }, { i + 1, j }, { i + 1, j + 1 }, { i, j + 1 } };
-                    Overlay::Shape shape{ texture, {}, colour };
-                    bool           seen = true;
-                    for (int k = 0; k < 4 && seen; k++) {
-                        const auto& p = points[static_cast<std::size_t>(corner[k][1] * (cells + 1) + corner[k][0])];
-                        seen = p.has_value();
-                        if (seen) {
-                            shape.corners[k] = { p->x, p->y, static_cast<float>(corner[k][0]) / cells, static_cast<float>(corner[k][1]) / cells };
-                        }
-                    }
+            return a_colour.r | (a_colour.g << 8) | (a_colour.b << 16) | (static_cast<std::uint32_t>(a_colour.a) << 24);
+        }
+
+        // a_patches lying at sea level, through the map's camera; one with a corner behind it is left out.
+        void Add(std::vector<Overlay::Shape>& a_out, RE::NiCamera* a_camera, std::span<const TerritoryMap::Patch> a_patches, std::uint32_t a_texture, float a_width,
+            float a_height)
+        {
+            for (const auto& patch : a_patches) {
+                Overlay::Shape shape{ a_texture, {}, Packed(patch.colour) };
+                bool           seen = patch.colour.a > 0;
+                for (std::size_t i = 0; i < patch.corners.size() && seen; i++) {
+                    const auto& corner = patch.corners[i];
+                    const auto  at = ProjectWith(a_camera, { corner.at.x, corner.at.y, 0.0f }, a_width, a_height);
+                    seen = at.has_value();
                     if (seen) {
-                        out.push_back(shape);
+                        shape.corners[i] = { at->x, at->y, corner.u, corner.v };
                     }
                 }
+                if (seen) {
+                    a_out.push_back(shape);
+                }
+            }
+        }
+
+        std::vector<TerritoryMap::Zone> HeldZones()
+        {
+            std::vector<TerritoryMap::Zone> out;
+            for (const auto& square : Turf::Squares()) {
+                out.push_back({ .square = square, .attacked = false });  // counter-attacks: true for the zone under attack, it blinks then
             }
             return out;
         }
 
         void Draw(RE::MapMenu* a_menu)
         {
-            Picture what;
-            Area    where;
-            int     cells;
-            {
-                std::scoped_lock guard(lock);
-                what = picture;
-                where = area;
-                cells = grid;
+            state.debug.picture = false;
+            state.debug.zones = 0;
+            // On the way to the map and back the camera's flight is Skyrim's, with its perspective.
+            if (!Ours(a_menu) || !skyrim_cast<RE::MapCameraStates::World*>(a_menu->GetRuntimeData2()->camera.currentState.get())) {
+                Unflatten();
             }
-            if (what == Picture::Off) {
+            std::uint32_t texture = 0;
+            const auto    bounds = Bounds(texture);
+            auto*         camera = MapCameraOf(a_menu);
+            float         width = 0, height = 0;
+            if (!bounds || !camera || !Ours(a_menu) || LocalMapUp(a_menu) || !Overlay::ScreenSize(width, height)) {
                 return;
             }
-            auto*            camera = MapCameraOf(a_menu);
-            const auto       shapes = Shapes(camera, what, where, cells);
-            Overlay::Target  target;
-            const bool       drawn = !shapes.empty() && Overlay::DrawNow(shapes, &target);
-            std::scoped_lock guard(lock);
-            debug.shapes = static_cast<int>(shapes.size());
-            if (drawn) {
-                if (!debug.drawn) {
-                    SKSE::log::info("world map: drew {} shapes into a {}x{} target (viewport {}x{}, DXGI format {}, depth {})", shapes.size(),
-                        target.width, target.height, target.viewportWidth, target.viewportHeight, target.format, target.depth);
+            std::vector<Overlay::Shape> shapes;
+            // San Andreas's sea all over the screen first: past the picture's edges it's what shows, not Skyrim's 3D map.
+            shapes.push_back({ Overlay::kWhite, { { 0, 0 }, { width, 0 }, { width, height }, { 0, height } }, Packed(Radar::kSea) });
+            Add(shapes, camera, TerritoryMap::Picture(*bounds, kCells), texture, width, height);
+            // The zones' edge is as wide on the screen however far the map is zoomed out: units per pixel at the middle.
+            const auto& at = camera->world.translate;
+            const auto  here = ProjectWith(camera, { at.x, at.y, 0.0f }, width, height), east = ProjectWith(camera, { at.x + 1000.0f, at.y, 0.0f }, width, height);
+            const float pixels = here && east ? std::hypot(east->x - here->x, east->y - here->y) : 0.0f;
+            const float edge = pixels > 0.01f ? TerritoryMap::kEdgePixels * height / 720.0f * 1000.0f / pixels : 0.0f;
+            const auto  zones = HeldZones();
+            Add(shapes, camera, TerritoryMap::Zones(zones, edge, GetTickCount64()), Overlay::kWhite, width, height);
+
+            Overlay::Target target;
+            if (Overlay::DrawNow(shapes, &target)) {
+                auto& debug = state.debug;
+                if (debug.pictures++ == 0) {
+                    SKSE::log::info("world map: the territory map, {} zones held (a {}x{} target, DXGI format {})", zones.size(), target.width, target.height, target.format);
                 }
-                debug.drawn++;
+                debug.picture = true;
+                debug.zones = static_cast<int>(zones.size());
                 debug.targetWidth = target.width;
                 debug.targetHeight = target.height;
                 debug.targetFormat = target.format;
-                debug.targetDepth = target.depth;
-                debug.viewportWidth = target.viewportWidth;
-                debug.viewportHeight = target.viewportHeight;
             }
         }
+
+        // ---- MapMenu ----
+
+        // Skyrim reads the camera data as the map opens, so it's set before the menu hears it's to show.
+        struct ProcessMessageHook
+        {
+            static RE::UI_MESSAGE_RESULTS thunk(RE::MapMenu* a_this, RE::UIMessage& a_message)
+            {
+                if (a_message.type.get() == RE::UI_MESSAGE_TYPE::kShow) {
+                    state.debug.pictures = 0;
+                    HoldCamera();
+                }
+                return original(a_this, a_message);
+            }
+            static inline REL::Relocation<decltype(thunk)> original;
+        };
 
         struct PostDisplayHook
         {
             static void thunk(RE::MapMenu* a_this)
             {
-                bool drawAfter;
-                {
-                    std::scoped_lock guard(lock);
-                    debug.postDisplays++;
-                    drawAfter = after;
-                }
-                if (!drawAfter) {
-                    Draw(a_this);
-                }
+                Draw(a_this);
                 original(a_this);
-                if (drawAfter) {
-                    Draw(a_this);
-                }
             }
             static inline REL::Relocation<decltype(thunk)> original;
         };
 
-        struct PreDisplayHook
+        // The camera's state that looks at the map moves it (MapMenu updates its camera before it places the markers).
+        struct WorldStateHook
         {
-            static void thunk(RE::MapMenu* a_this)
+            static void thunk(RE::MapCameraStates::World* a_this, RE::BSTSmartPointer<RE::TESCameraState>& a_nextState)
             {
-                {
-                    std::scoped_lock guard(lock);
-                    debug.preDisplays++;
+                original(a_this, a_nextState);
+                auto* menu = OpenMap();
+                auto* camera = Ours(menu) ? MapCameraOf(menu) : nullptr;
+                if (camera && menu->GetRuntimeData2()->camera.currentState.get() == a_this) {
+                    Flatten(camera);
                 }
-                original(a_this);
             }
             static inline REL::Relocation<decltype(thunk)> original;
         };
 
-        // The overrides put back when the map closes.
         class MenuSink : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
         {
         public:
             RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
             {
                 if (a_event && !a_event->opening && a_event->menuName == RE::MapMenu::MENU_NAME) {
-                    Restore();
+                    LetGoOfCamera();
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
         };
         MenuSink menuSink;
-
-        void Hook()
-        {
-            std::scoped_lock guard(lock);
-            if (debug.hooked) {
-                return;
-            }
-            REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_MapMenu[0] };
-            PostDisplayHook::original = vtable.write_vfunc(0x6, PostDisplayHook::thunk);
-            PreDisplayHook::original = vtable.write_vfunc(0x7, PreDisplayHook::thunk);
-            if (auto* ui = RE::UI::GetSingleton()) {
-                ui->AddEventSink<RE::MenuOpenCloseEvent>(&menuSink);
-            }
-            debug.hooked = true;
-            SKSE::log::info("world map: MapMenu's PostDisplay and PreDisplay hooked");
-        }
-
-        RE::Setting* FindSetting(std::string_view a_name)
-        {
-            const std::string name(a_name);
-            if (auto* ini = RE::INISettingCollection::GetSingleton()) {
-                if (auto* setting = ini->GetSetting(name.c_str())) {
-                    return setting;
-                }
-            }
-            if (auto* prefs = RE::INIPrefSettingCollection::GetSingleton()) {
-                if (auto* setting = prefs->GetSetting(name.c_str())) {
-                    return setting;
-                }
-            }
-            if (auto* game = RE::GameSettingCollection::GetSingleton()) {
-                if (auto* setting = game->GetSetting(name.c_str())) {
-                    return setting;
-                }
-            }
-            return nullptr;
-        }
-
-        std::string ValueOf(RE::Setting::Type a_type, const RE::Setting::Data& a_data)
-        {
-            using Type = RE::Setting::Type;
-            switch (a_type) {
-            case Type::kBool:
-                return a_data.b ? "1" : "0";
-            case Type::kFloat:
-                return std::format("{}", a_data.f);
-            case Type::kInteger:
-                return std::to_string(a_data.i);
-            case Type::kUnsignedInteger:
-                return std::to_string(a_data.u);
-            case Type::kString:
-                return a_data.s ? a_data.s : "";
-            default:
-                return "?";
-            }
-        }
-
-        std::string ValueOf(const RE::Setting& a_setting) { return ValueOf(a_setting.GetType(), a_setting.data); }
     }
 
-    void SetPicture(Picture a_picture, const Area& a_area, bool a_after, int a_grid)
+    void Update(bool a_cjHasPlayer)
     {
-        if (a_picture != Picture::Off) {
-            Hook();
+        state.cj = a_cjHasPlayer;
+        // Not hooked until CJ first has the player, so a game played as the Dragonborn is Skyrim's alone.
+        if (!a_cjHasPlayer || state.debug.hooked || REL::Module::IsVR()) {
+            return;
         }
-        std::scoped_lock guard(lock);
-        picture = a_picture;
-        area = a_area;
-        after = a_after;
-        grid = a_grid;
-        debug.drawn = 0;
+        state.debug.hooked = true;
+        REL::Relocation<std::uintptr_t> menu{ RE::VTABLE_MapMenu[0] };
+        ProcessMessageHook::original = menu.write_vfunc(0x4, ProcessMessageHook::thunk);
+        PostDisplayHook::original = menu.write_vfunc(0x6, PostDisplayHook::thunk);
+        REL::Relocation<std::uintptr_t> world{ RE::VTABLE_MapCameraStates__World[0] };
+        WorldStateHook::original = world.write_vfunc(0x3, WorldStateHook::thunk);
+        if (auto* ui = RE::UI::GetSingleton()) {
+            ui->AddEventSink<RE::MenuOpenCloseEvent>(&menuSink);
+        }
+        SKSE::log::info("world map: MapMenu and its camera hooked");
     }
 
-    std::optional<std::string> Override(std::string_view a_name, std::string_view a_value)
-    {
-        auto* setting = OpenMap() ? FindSetting(a_name) : nullptr;
-        if (!setting) {
-            return std::nullopt;
-        }
-        RE::Setting::Data value = setting->data;
-        using Type = RE::Setting::Type;
-        const auto* first = a_value.data();
-        const auto* last = a_value.data() + a_value.size();
-        const auto whole = [&](std::from_chars_result a_result) { return a_result.ec == std::errc{} && a_result.ptr == last; };
-        switch (setting->GetType()) {
-        case Type::kBool:
-            if (a_value != "0" && a_value != "1" && a_value != "true" && a_value != "false") {
-                return std::nullopt;
-            }
-            value.b = a_value == "1" || a_value == "true";
-            break;
-        case Type::kFloat:
-            if (!whole(std::from_chars(first, last, value.f))) {
-                return std::nullopt;
-            }
-            break;
-        case Type::kInteger:
-            if (!whole(std::from_chars(first, last, value.i))) {
-                return std::nullopt;
-            }
-            break;
-        case Type::kUnsignedInteger:
-            if (!whole(std::from_chars(first, last, value.u))) {
-                return std::nullopt;
-            }
-            break;
-        default:
-            return std::nullopt;
-        }
-        // Hooked here too, so the map's close puts the override back.
-        Hook();
-        if (std::none_of(saved.begin(), saved.end(), [&](const Saved& a_saved) { return a_saved.setting == setting; })) {
-            saved.push_back({ setting, setting->data, std::string(a_name) });
-        }
-        setting->data = value;
-        return std::format("{} = {}", setting->GetName(), ValueOf(*setting));
-    }
-
-    void Restore()
-    {
-        for (auto it = saved.rbegin(); it != saved.rend(); ++it) {
-            it->setting->data = it->value;
-        }
-        if (!saved.empty()) {
-            SKSE::log::info("world map: {} map settings put back", saved.size());
-        }
-        saved.clear();
-        if (savedCamera) {
-            savedCamera->worldSpace->worldMapData.cameraData = savedCamera->value;
-            SKSE::log::info("world map: the map camera data put back");
-            savedCamera.reset();
-        }
-    }
-
-    std::optional<std::string> SetCameraData(const CameraData& a_data)
-    {
-        RE::TESWorldSpace* worldSpace = nullptr;
-        if (auto* menu = OpenMap()) {
-            worldSpace = menu->GetRuntimeData2()->camera.worldSpace;
-        } else if (auto* player = RE::PlayerCharacter::GetSingleton()) {
-            worldSpace = player->GetWorldspace();
-        }
-        // A city's worldspace (WhiterunWorld) shows its parent's map, with the parent's camera data.
-        while (worldSpace && worldSpace->parentWorld && worldSpace->parentUseFlags.any(RE::TESWorldSpace::ParentUseFlag::kUseMapData)) {
-            worldSpace = worldSpace->parentWorld;
-        }
-        if (!worldSpace) {
-            return std::nullopt;
-        }
-        auto& camera = worldSpace->worldMapData.cameraData;
-        if (a_data.pitch || a_data.minHeight || a_data.maxHeight) {
-            // Hooked here too, so the map's close puts it back.
-            Hook();
-            if (savedCamera && savedCamera->worldSpace != worldSpace) {
-                savedCamera->worldSpace->worldMapData.cameraData = savedCamera->value;
-                savedCamera.reset();
-            }
-            if (!savedCamera) {
-                savedCamera = SavedCamera{ worldSpace, camera };
-            }
-            camera.initialPitch = a_data.pitch.value_or(camera.initialPitch);
-            camera.minHeight = a_data.minHeight.value_or(camera.minHeight);
-            camera.maxHeight = a_data.maxHeight.value_or(camera.maxHeight);
-        }
-        return std::format("{}: pitch={} min={} max={}", worldSpace->GetFormEditorID(), camera.initialPitch, camera.minHeight, camera.maxHeight);
-    }
-
-    std::vector<std::string> Settings(std::string_view a_match)
-    {
-        std::vector<std::string> out;
-        const auto               add = [&](const RE::Setting* a_setting) {
-            if (a_setting && a_setting->GetName() && Contains(a_setting->GetName(), a_match)) {
-                out.push_back(std::format("{} = {}", a_setting->GetName(), ValueOf(*a_setting)));
-            }
-        };
-        if (auto* ini = RE::INISettingCollection::GetSingleton()) {
-            for (auto* setting : ini->settings) {
-                add(setting);
-            }
-        }
-        if (auto* prefs = RE::INIPrefSettingCollection::GetSingleton()) {
-            for (auto* setting : prefs->settings) {
-                add(setting);
-            }
-        }
-        if (auto* game = RE::GameSettingCollection::GetSingleton()) {
-            for (auto& entry : game->settings) {
-                add(entry.second);
-            }
-        }
-        std::sort(out.begin(), out.end());
-        out.erase(std::unique(out.begin(), out.end()), out.end());
-        return out;
-    }
+    void OnGameLoad() { LetGoOfCamera(); }
 
     std::optional<ScreenPoint> Project(float a_x, float a_y, float a_z)
     {
@@ -450,16 +366,13 @@ namespace AhShitRim::WorldMap
 
     Debug DebugState()
     {
-        Debug out;
-        {
-            std::scoped_lock guard(lock);
-            out = debug;
-        }
+        auto  out = state.debug;
         auto* menu = OpenMap();
         out.open = menu != nullptr;
+        out.picture = out.open && out.picture;
+        out.localMap = LocalMapUp(menu);
+        out.cameraHeld = state.camera.has_value();
         if (auto* camera = MapCameraOf(menu)) {
-            out.cameraFound = true;
-            out.cameraIsWorldRoot = camera == RE::Main::WorldRootCamera();
             const auto& world = camera->world;
             out.cameraX = world.translate.x;
             out.cameraY = world.translate.y;
@@ -467,30 +380,28 @@ namespace AhShitRim::WorldMap
             out.forwardX = world.rotate.entry[0][0];
             out.forwardY = world.rotate.entry[1][0];
             out.forwardZ = world.rotate.entry[2][0];
+            out.flat = camera->GetRuntimeData2().viewFrustum.bOrtho;
         }
+        RE::TESWorldSpace* worldSpace = nullptr;
         if (menu) {
             auto& camera = menu->GetRuntimeData2()->camera;
-            if (auto* state = camera.currentState.get()) {
-                if (auto* world = skyrim_cast<RE::MapCameraStates::World*>(state)) {
-                    out.state = "World";
-                    out.stateX = world->currentPosition.x;
-                    out.stateY = world->currentPosition.y;
-                    out.stateZ = world->currentPosition.z;
-                } else if (skyrim_cast<RE::MapCameraStates::Transition*>(state)) {
-                    out.state = "Transition";
-                } else if (skyrim_cast<RE::MapCameraStates::Exit*>(state)) {
-                    out.state = "Exit";
-                } else {
-                    out.state = "other";
-                }
+            worldSpace = camera.worldSpace;
+            if (auto* now = camera.currentState.get()) {
+                out.state = skyrim_cast<RE::MapCameraStates::World*>(now) ? "World" : skyrim_cast<RE::MapCameraStates::Transition*>(now) ? "Transition" :
+                            skyrim_cast<RE::MapCameraStates::Exit*>(now)                                                                   ? "Exit" :
+                                                                                                                                             "other";
             }
+        } else if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+            worldSpace = player->GetWorldspace();
         }
-        for (const auto& entry : saved) {
-            out.overrides.push_back(std::format("{} (was {})", entry.name, ValueOf(entry.setting->GetType(), entry.value)));
+        if (worldSpace) {
+            out.worldSpace = worldSpace->GetFormEditorID();
         }
-        if (savedCamera) {
-            const auto& was = savedCamera->value;
-            out.overrides.push_back(std::format("map camera data (was pitch={} min={} max={})", was.initialPitch, was.minHeight, was.maxHeight));
+        if (auto* tamriel = Tamriel()) {
+            const auto& data = tamriel->worldMapData.cameraData;
+            out.pitch = data.initialPitch;
+            out.minHeight = data.minHeight;
+            out.maxHeight = data.maxHeight;
         }
         return out;
     }
