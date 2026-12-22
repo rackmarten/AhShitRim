@@ -21,7 +21,8 @@ namespace AhShitRim::WorldMap
         // Main thread.
         struct State
         {
-            bool  cj = false;  // San Andreas has the player
+            bool  cj = false;           // San Andreas has the player
+            bool  cannotDraw = false;  // drawing failed once: the map stays Skyrim's from then on
             Debug debug;
             // Tamriel's map camera data as the plugins have it, while ours is in its place.
             std::optional<RE::WORLD_MAP_DATA::CameraData> camera;
@@ -87,19 +88,22 @@ namespace AhShitRim::WorldMap
             return data && data->localMapMenu.GetRuntimeData().showingMap;
         }
 
+        // Once the camera looks down at the map; on the way there and back it's Skyrim's flight, with its perspective.
+        bool LooksAtMap(RE::MapMenu* a_menu) { return skyrim_cast<RE::MapCameraStates::World*>(a_menu->GetRuntimeData2()->camera.currentState.get()) != nullptr; }
+
         std::optional<Radar::MapBounds> Bounds(std::uint32_t& a_texture)
         {
             Radar::MapBounds bounds;
             return SaHud::RadarMap(a_texture, bounds.left, bounds.top, bounds.right, bounds.bottom) ? std::optional(bounds) : std::nullopt;
         }
 
-        // Whether the open map is ours to draw: Tamriel's world map, while CJ has the player and there's a picture.
+        // Whether the open map is ours to draw: Tamriel's world map, opened while CJ had the player and there was a picture
+        // (HoldCamera).
         bool Ours(RE::MapMenu* a_menu)
         {
-            std::uint32_t texture = 0;
-            auto*         data = a_menu ? a_menu->GetRuntimeData2() : nullptr;
-            auto*         shown = data ? MapOf(data->camera.worldSpace) : nullptr;
-            return state.cj && shown && shown->GetFormID() == Turf::kTamriel && Bounds(texture);
+            auto* data = a_menu ? a_menu->GetRuntimeData2() : nullptr;
+            auto* shown = data ? MapOf(data->camera.worldSpace) : nullptr;
+            return state.camera && shown && shown->GetFormID() == Turf::kTamriel;
         }
 
         // ---- The camera ----
@@ -108,7 +112,7 @@ namespace AhShitRim::WorldMap
         {
             std::uint32_t texture = 0;
             auto*         tamriel = Tamriel();
-            if (!state.cj || !tamriel || !Bounds(texture)) {
+            if (!state.cj || state.cannotDraw || !tamriel || !Bounds(texture)) {
                 return;
             }
             auto& data = tamriel->worldMapData.cameraData;
@@ -124,7 +128,7 @@ namespace AhShitRim::WorldMap
         {
             if (state.frustum && state.flattened && state.flattened->GetRuntimeData2().viewFrustum.bOrtho) {
                 state.flattened->GetRuntimeData2().viewFrustum = *state.frustum;
-                RE::NiUpdateData update;
+                RE::NiUpdateData update{};
                 state.flattened->Update(update);
             }
             state.frustum.reset();
@@ -153,7 +157,7 @@ namespace AhShitRim::WorldMap
             frustum.fTop = y;
             frustum.fBottom = -y;
             frustum.bOrtho = true;
-            RE::NiUpdateData update;
+            RE::NiUpdateData update{};
             a_camera->Update(update);
         }
 
@@ -216,8 +220,7 @@ namespace AhShitRim::WorldMap
         {
             state.debug.picture = false;
             state.debug.zones = 0;
-            // On the way to the map and back the camera's flight is Skyrim's, with its perspective.
-            if (!Ours(a_menu) || !skyrim_cast<RE::MapCameraStates::World*>(a_menu->GetRuntimeData2()->camera.currentState.get())) {
+            if (!Ours(a_menu) || !LooksAtMap(a_menu)) {
                 Unflatten();
             }
             std::uint32_t texture = 0;
@@ -250,6 +253,11 @@ namespace AhShitRim::WorldMap
                 debug.targetWidth = target.width;
                 debug.targetHeight = target.height;
                 debug.targetFormat = target.format;
+            } else {
+                // Skyrim's terrain straight down without the picture is no map at all: Skyrim's own from the next time.
+                SKSE::log::warn("world map: the territory map can't be drawn here, the map stays Skyrim's");
+                state.cannotDraw = true;
+                LetGoOfCamera();
             }
         }
 
@@ -269,6 +277,20 @@ namespace AhShitRim::WorldMap
             static inline REL::Relocation<decltype(thunk)> original;
         };
 
+        // Rendering gives the camera its perspective back every frame. The menu then hears a click before it moves its camera,
+        // so it's flat again here: else a waypoint would land where the perspective has the cursor, far off in the mountains.
+        struct AdvanceMovieHook
+        {
+            static void thunk(RE::MapMenu* a_this, float a_interval, std::uint32_t a_currentTime)
+            {
+                if (auto* camera = Ours(a_this) && LooksAtMap(a_this) ? MapCameraOf(a_this) : nullptr) {
+                    Flatten(camera);
+                }
+                original(a_this, a_interval, a_currentTime);
+            }
+            static inline REL::Relocation<decltype(thunk)> original;
+        };
+
         struct PostDisplayHook
         {
             static void thunk(RE::MapMenu* a_this)
@@ -284,8 +306,12 @@ namespace AhShitRim::WorldMap
         {
             static void thunk(RE::MapCameraStates::World* a_this, RE::BSTSmartPointer<RE::TESCameraState>& a_nextState)
             {
-                original(a_this, a_nextState);
                 auto* menu = OpenMap();
+                if (Ours(menu)) {
+                    // The right mouse button and the pad's right stick would turn and tilt it a few degrees.
+                    menu->GetRuntimeData2()->camera.rotationInput = {};
+                }
+                original(a_this, a_nextState);
                 auto* camera = Ours(menu) ? MapCameraOf(menu) : nullptr;
                 if (camera && menu->GetRuntimeData2()->camera.currentState.get() == a_this) {
                     Flatten(camera);
@@ -308,16 +334,17 @@ namespace AhShitRim::WorldMap
         MenuSink menuSink;
     }
 
-    void Update(bool a_cjHasPlayer)
+    void OnTakeOver()
     {
-        state.cj = a_cjHasPlayer;
+        state.cj = true;
         // Not hooked until CJ first has the player, so a game played as the Dragonborn is Skyrim's alone.
-        if (!a_cjHasPlayer || state.debug.hooked || REL::Module::IsVR()) {
+        if (state.debug.hooked || REL::Module::IsVR()) {
             return;
         }
         state.debug.hooked = true;
         REL::Relocation<std::uintptr_t> menu{ RE::VTABLE_MapMenu[0] };
         ProcessMessageHook::original = menu.write_vfunc(0x4, ProcessMessageHook::thunk);
+        AdvanceMovieHook::original = menu.write_vfunc(0x5, AdvanceMovieHook::thunk);
         PostDisplayHook::original = menu.write_vfunc(0x6, PostDisplayHook::thunk);
         REL::Relocation<std::uintptr_t> world{ RE::VTABLE_MapCameraStates__World[0] };
         WorldStateHook::original = world.write_vfunc(0x3, WorldStateHook::thunk);
@@ -325,6 +352,15 @@ namespace AhShitRim::WorldMap
             ui->AddEventSink<RE::MenuOpenCloseEvent>(&menuSink);
         }
         SKSE::log::info("world map: MapMenu and its camera hooked");
+    }
+
+    void OnRelease()
+    {
+        state.cj = false;
+        if (auto* queue = Ours(OpenMap()) ? RE::UIMessageQueue::GetSingleton() : nullptr) {
+            queue->AddMessage(RE::MapMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
+        }
+        LetGoOfCamera();
     }
 
     void OnGameLoad() { LetGoOfCamera(); }
@@ -380,6 +416,9 @@ namespace AhShitRim::WorldMap
             out.forwardX = world.rotate.entry[0][0];
             out.forwardY = world.rotate.entry[1][0];
             out.forwardZ = world.rotate.entry[2][0];
+            out.north = world.rotate.entry[1][1];
+        }
+        if (auto* camera = menu ? MapCameraOf(menu) : RE::Main::WorldRootCamera()) {
             out.flat = camera->GetRuntimeData2().viewFrustum.bOrtho;
         }
         RE::TESWorldSpace* worldSpace = nullptr;

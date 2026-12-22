@@ -1158,7 +1158,7 @@ namespace AhShitRim::TestKit
                     JsonObject out{ { "hooked", d.hooked }, { "open", d.open }, { "picture", d.picture }, { "zones", d.zones }, { "pictures", d.pictures },
                         { "localMap", d.localMap }, { "flat", d.flat }, { "worldSpace", d.worldSpace }, { "state", d.state },
                         { "camera", JsonObject{ { "x", round(d.cameraX) }, { "y", round(d.cameraY) }, { "z", round(d.cameraZ) } } },
-                        { "forward", JsonObject{ { "x", d.forwardX }, { "y", d.forwardY }, { "z", d.forwardZ } } },
+                        { "forward", JsonObject{ { "x", d.forwardX }, { "y", d.forwardY }, { "z", d.forwardZ } } }, { "north", d.north },
                         { "data", JsonObject{ { "pitch", d.pitch }, { "min", d.minHeight }, { "max", d.maxHeight }, { "held", d.cameraHeld } } },
                         { "target", JsonObject{ { "width", d.targetWidth }, { "height", d.targetHeight }, { "format", d.targetFormat } } } };
                     if (auto* cursor = RE::MenuCursor::GetSingleton()) {

@@ -22,9 +22,11 @@
 // without a radar map picture. Main thread, as MapMenu draws and Present runs there in SE and AE.
 namespace AhShitRim::WorldMap
 {
-    // Every frame on the main thread while the game runs (the map pauses it): whether San Andreas has the player.
-    // MapMenu is hooked the first time it does.
-    void Update(bool a_cjHasPlayer);
+    // San Andreas has the player from now on, or Skyrim again. MapMenu is hooked the first time CJ has the player. The look
+    // is settled as the map opens: a map Skyrim opened stays Skyrim's until the next one, and the territory map closes when
+    // the Dragonborn comes back (F10 works in menus too).
+    void OnTakeOver();
+    void OnRelease();
 
     // Before a save loads or a new game starts: the map's camera data put back.
     void OnGameLoad();
@@ -54,11 +56,12 @@ namespace AhShitRim::WorldMap
         int         zones = 0;          // the zones drawn on it
         int         pictures = 0;       // frames drawn since the map opened
         bool        localMap = false;   // the local map is up
-        bool        flat = false;       // the camera sees without perspective
+        bool        flat = false;       // the camera (the game's own with the map closed) sees without perspective
         std::string worldSpace;         // the map's, or the player's with the map closed
         std::string state;              // the map camera's state: World once it's open, Transition on the way
         float       cameraX = 0, cameraY = 0, cameraZ = 0;
         float       forwardX = 0, forwardY = 0, forwardZ = 0;
+        float       north = 0;                                // how far the screen's up points north: 1 all the way
         float       pitch = 0, minHeight = 0, maxHeight = 0;  // Tamriel's map camera data now
         bool        cameraHeld = false;                       // and it's ours
         std::uint32_t targetWidth = 0, targetHeight = 0, targetFormat = 0;

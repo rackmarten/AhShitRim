@@ -46,6 +46,10 @@
     { "label": "the markers still do", "cmd": "asr.map", "what": "markers", "expect": "off < 2" },
     { "cmd": "screenshot", "name": "territory-in", "hud": true },
 
+    { "label": "looking up and round on the pad", "cmd": "stick", "side": "right", "x": 0.7, "y": 1, "seconds": 1.5 },
+    { "label": "leaves it straight down, north up", "cmd": "asr.map", "expect": ["picture == true", "forward.z < -0.999", "north > 0.999"] },
+    { "label": "and the markers on their places", "cmd": "asr.map", "what": "markers", "expect": "off < 2" },
+
     { "label": "the cursor in the mountains east of Riverwood", "cmd": "asr.map", "what": "cursor", "x": 40000, "y": -46000 },
     { "label": "the menu sees it there", "cmd": "wait", "seconds": 0.5 },
     { "label": "Set Destination", "cmd": "pad", "buttons": "a", "seconds": 0.1 },
@@ -71,7 +75,7 @@
     { "label": "fast travel to Whiterun?", "cmd": "asr.answer", "button": "Yes", "expect": "box contains Whiterun" },
     { "cmd": "wait", "seconds": 15 },
     { "label": "at Whiterun", "cmd": "asr.hud", "expect": "location contains Whiterun" },
-    { "label": "the map's camera is Skyrim's own again", "cmd": "asr.map", "expect": ["open == false", "data.held == false", "data.pitch == 50", "data.max == 80000"] },
+    { "label": "the map's camera is Skyrim's own again", "cmd": "asr.map", "expect": ["open == false", "flat == false", "data.held == false", "data.pitch == 50", "data.max == 80000"] },
 
     { "label": "saved", "cmd": "console", "command": "save TerritoryTest" },
     { "cmd": "wait", "seconds": 4 },
@@ -80,9 +84,18 @@
     { "cmd": "asr.map", "expect": ["picture == true", "data.held == true"] },
     { "label": "a load with the map open", "cmd": "console", "command": "load TerritoryTest" },
     { "cmd": "wait", "seconds": 12 },
-    { "label": "leaves Skyrim's camera data", "cmd": "asr.map", "expect": ["open == false", "data.held == false", "data.pitch == 50", "data.max == 80000"] },
+    { "label": "leaves Skyrim's camera data", "cmd": "asr.map", "expect": ["open == false", "flat == false", "data.held == false", "data.pitch == 50", "data.max == 80000"] },
 
-    { "label": "the Dragonborn, into the Bannered Mare", "cmd": "asr.cj", "on": false },
+    { "label": "CJ, and the map open", "cmd": "asr.cj" },
+    { "cmd": "wait", "seconds": 1 },
+    { "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 4 },
+    { "cmd": "asr.map", "expect": ["picture == true", "flat == true"] },
+    { "label": "F10 with the map open", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "closes it, the camera Skyrim's", "cmd": "asr.map", "expect": ["open == false", "flat == false", "data.held == false", "data.pitch == 50"] },
+
+    { "label": "into the Bannered Mare", "cmd": "asr.cj", "on": false },
     { "cmd": "console", "command": "coc WhiterunBanneredMare" },
     { "cmd": "wait", "seconds": 12 },
     { "label": "no to Survival Mode, if it asks", "cmd": "asr.answer", "button": "No", "ifOpen": true },
