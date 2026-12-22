@@ -678,6 +678,9 @@ namespace AhShitRim::Turf
             }
             state.clockAt = now;
             state.clockSeen = true;
+            if (days >= 0.04f) {
+                SKSE::log::info("turf: {:.1f} game hours went by (a wait or fast travel)", Hours(days));
+            }
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!a_cjHasPlayer) {
                 EndFight("the Dragonborn has the player");
