@@ -24,7 +24,7 @@ namespace AhShitRim::Turf
         constexpr float kWaveCool = 5.0f;    // seconds before a wave that found no spot at all is tried again
         constexpr float kGoneRange = 4000.0f;  // an attacker let go leaves once this far, or out of the player's sight
         constexpr float kGoneAfter = 10.0f;    // or once let go this long, in sight or not
-        constexpr float kLostRange = 10000.0f; // an attacker this far from CJ is lost: let go, and the wave sends another
+        constexpr float kLostRange = 20000.0f; // an attacker this far from CJ (285 m, past where a wave can be put: 200 m and a ring of 40 m, and then some) is lost: let go, and the wave sends another
         constexpr float kSeenWithin = 100.0f * Pose::kUnitsPerMeter;  // a spot further than this from CJ is out of view whichever way he looks
         constexpr float kTryCombatEvery = 3.0f;  // seconds between telling one that isn't fighting to go for CJ
         constexpr float kQuickAfterGone = 2.0f;  // seconds after the last was let go that a quick save still waits (Wanted::kQuickAfterGone)
@@ -628,10 +628,13 @@ namespace AhShitRim::Turf
             case Next::Hold:
                 if (fight.toBring > 0 && fight.retry <= 0.0f) {
                     fight.retry = kBringEvery;
+                    const bool roundCj = fight.emptyRounds >= kEmptyRoundsRelax;  // as BringOne will put it
                     if (BringOne(a_player, *place, *held)) {
                         fight.toBring--;
                         fight.cameIn++;
-                        fight.emptyRounds = 0;
+                        if (!roundCj) {
+                            fight.emptyRounds = 0;  // the place has ground; a ring round CJ keeps the ring there for the rest of the attack
+                        }
                     } else if (++fight.failed >= kGiveUpAfter) {
                         // No more spots for it: it comes with the ones in (or, with none, it's tried again later, and
                         // after a few such rounds the ring is put round CJ).
