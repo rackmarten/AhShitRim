@@ -14,6 +14,7 @@
 #include "player/Police.h"
 #include "player/Riders.h"
 #include "player/SaveState.h"
+#include "player/Vitals.h"
 
 namespace
 {
@@ -65,6 +66,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
             AhShitRim::StreamTest::OnPostLoadGame();
             AhShitRim::LoadTest::OnPostLoadGame();
             AhShitRim::Police::OnPostLoadGame();
+            AhShitRim::Vitals::OnPostLoadGame(RE::PlayerCharacter::GetSingleton());
             break;
         case SKSE::MessagingInterface::kPreLoadGame:
         case SKSE::MessagingInterface::kNewGame:

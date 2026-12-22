@@ -1,0 +1,47 @@
+// Wasted after a level-up and a load (GitHub issue 152): CJ couldn't die any more after Skyrim's player levelled up.
+// While San Andreas has the player its base is essential (Vitals), so it bleeds out instead of dying, and that is
+// Wasted. A level-up makes Skyrim keep the player base's data in the save, its flags too, so a save made while CJ
+// had the player kept the essential flag; loaded, the flag came back without AhShitRim knowing it was its own: no
+// Wasted (Skyrim's essential bleedout instead, everyone stopped fighting) and the player never mortal again.
+// Here: CJ has the player, it levels up (AdvLevel), the game is saved and loaded; the flag is AhShitRim's, CJ dies
+// and is Wasted and wakes. Then a save made after that load (the chain a player's saves make) is loaded too: the flag
+// still AhShitRim's, wolves go for CJ, and Skyrim's player is mortal once handed back.
+// scripts/skytest.ps1 run scenarios/wasted-after-level-up.json (scenarios/README.md).
+{
+  "name": "wasted-after-level-up",
+  "steps": [
+    { "label": "to Riverwood", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "CJ has the player, its essential flag ours", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "asr.vitals", "expect": ["essential == true", "ours == true"] },
+    { "label": "Skyrim's player levels up", "cmd": "console", "command": "advlevel" },
+    { "cmd": "wait", "seconds": 2 },
+    { "cmd": "asr.vitals" },
+    { "label": "saved while CJ has the player", "cmd": "console", "command": "save AsrWastedLevelUp" },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "and loaded", "cmd": "console", "command": "load AsrWastedLevelUp" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "CJ has the player again after the load", "cmd": "wait", "until": "cj == true", "for": "asr.vitals", "timeout": 30 },
+    { "label": "the essential flag is AhShitRim's", "cmd": "asr.vitals", "expect": ["essential == true", "ours == true", "level >= 2"] },
+    { "label": "CJ dies", "cmd": "console", "command": "player.damageav health 100000" },
+    { "label": "Wasted runs", "cmd": "wait", "until": "wasted == true", "for": "asr.vitals", "timeout": 10 },
+    { "cmd": "wait", "seconds": 4 },
+    { "cmd": "screenshot", "name": "wasted", "hud": true },
+    { "label": "he wakes", "cmd": "wait", "until": "wasted == false", "for": "asr.vitals", "timeout": 50 },
+    { "cmd": "asr.vitals", "expect": ["bleedout == false", "dead == false", "cj == true"] },
+
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "saved again, after the wake", "cmd": "console", "command": "save AsrWastedLevelUp2" },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "and loaded", "cmd": "console", "command": "load AsrWastedLevelUp2" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "CJ has the player again", "cmd": "wait", "until": "cj == true", "for": "asr.vitals", "timeout": 30 },
+    { "label": "the flag is still AhShitRim's", "cmd": "asr.vitals", "expect": ["essential == true", "ours == true"] },
+    { "label": "two wolves: they go for CJ", "cmd": "console", "command": "player.placeatme 23ABE 2" },
+    { "cmd": "wait", "until": "inCombat == true", "for": "asr.vitals", "timeout": 15 },
+    { "cmd": "wait", "seconds": 3 },
+    { "cmd": "screenshot", "name": "wolves", "hud": true },
+    { "label": "Skyrim takes the player back: mortal", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "cmd": "asr.vitals", "expect": ["essential == false", "ours == false"] }
+  ]
+}
