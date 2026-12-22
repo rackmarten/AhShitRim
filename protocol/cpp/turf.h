@@ -4,6 +4,9 @@
 // cleared places kept cleared), the radar draws the held zones (radar.h's AreaOnRadar,
 // skse/src/hud/SaHud.cpp).
 //
+// Counter-attacks are here too (the clock, who is hit, the waves, the deadline and what losing a zone is); Turf.cpp
+// runs them in Skyrim and brings the waves through the spawner it shares with the wanted level.
+//
 // Positions are Skyrim units in the Tamriel worldspace. Times are game days (Skyrim's GameDaysPassed).
 
 #pragma once
@@ -14,9 +17,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
+
+#include "pose.h"
 
 namespace AhShitRim::Turf
 {
@@ -44,10 +50,12 @@ namespace AhShitRim::Turf
         return { static_cast<std::int32_t>(std::floor(a_x / kZoneUnits)), static_cast<std::int32_t>(std::floor(a_y / kZoneUnits)) };
     }
 
-    // A zone's square in world units: west, south, east and north edges.
+    // A zone's square in world units: west, south, east and north edges. attacked: a counter-attack is on it (the radar
+    // blinks it; Turf::Squares() sets it, SquareOf never).
     struct Square
     {
         float left = 0.0f, bottom = 0.0f, right = 0.0f, top = 0.0f;
+        bool  attacked = false;
     };
 
     inline Square SquareOf(Zone a_zone)
@@ -81,7 +89,7 @@ namespace AhShitRim::Turf
 
     // ---- Whose it was ----
 
-    // The bases that died in a place while CJ cleared it: who comes back for it (counter-attacks, a later change).
+    // The bases that died in a place while CJ cleared it: who comes back for it (counter-attacks).
     // Skyrim's leveled lists where the dead were leveled, so the attackers level with the player as they did.
     inline constexpr std::size_t kMaxBases = 12;
 
@@ -169,13 +177,95 @@ namespace AhShitRim::Turf
         Zone               zone;
         std::uint32_t      taker = 0;     // the place whose clear took the zone; the zone is named after it
         float              since = 0.0f;  // game days, when it was taken
-        float              attackAt = 0.0f;  // game days, when the zone's owners come back for it; 0 none (counter-attacks)
         std::vector<Place> places;        // every place cleared in it, the taker first; each one homies stand at
+    };
+
+    // ---- Counter-attacks ----
+
+    // No attacks until Grove Street holds kAttackFromZones zones. Then one at a time, on a random held zone (never the one
+    // attacked last), after a random wait that averages kWaitSlowDays at kAttackFromZones, falling in a line to
+    // kWaitFastDays at kFullPaceZones and more, and never under kWaitMinDays (12 game hours). The attack's deadline is a
+    // fixed kDeadlineDays (12 game hours). All of it runs on game time while CJ has the player.
+    inline constexpr int   kAttackFromZones = 3;
+    inline constexpr int   kFullPaceZones = 10;
+    inline constexpr float kWaitSlowDays = 2.0f;
+    inline constexpr float kWaitFastDays = 1.0f;
+    inline constexpr float kWaitMinDays = 0.5f;
+    inline constexpr float kDeadlineDays = 0.5f;
+
+    // Once CJ is within kAttackRange of the place before the deadline, its old owners come in waves; 2 of them, plus one
+    // for every kZonesPerWave zones held, at most kWavesMost, of kWaveLeast to kWaveMost each. Past kAttackLeave (or
+    // out of Tamriel) the fight is off until he comes back (the attack itself stays on until its deadline).
+    inline constexpr float kAttackRange = 200.0f * Pose::kUnitsPerMeter;
+    inline constexpr float kAttackLeave = 400.0f * Pose::kUnitsPerMeter;
+    inline constexpr int   kWavesLeast = 2;
+    inline constexpr int   kWavesMost = 5;
+    inline constexpr int   kZonesPerWave = 10;
+    inline constexpr int   kWaveLeast = 3;
+    inline constexpr int   kWaveMost = 5;
+
+    // How long the wait for the next attack averages, in game days, with a_zones held: none under kAttackFromZones.
+    inline float MeanWaitDays(int a_zones)
+    {
+        if (a_zones < kAttackFromZones) {
+            return 0.0f;
+        }
+        const float t = (std::min)(1.0f, static_cast<float>(a_zones - kAttackFromZones) / static_cast<float>(kFullPaceZones - kAttackFromZones));
+        return kWaitSlowDays + (kWaitFastDays - kWaitSlowDays) * t;
+    }
+
+    // The wait for a_roll (0 to 1): from kWaitMinDays to as far over the mean as the minimum is under it, so the
+    // average is the mean and it's never under 12 hours.
+    inline float WaitDays(int a_zones, float a_roll)
+    {
+        const float mean = MeanWaitDays(a_zones);
+        const float most = (std::max)(kWaitMinDays, 2.0f * mean - kWaitMinDays);
+        return kWaitMinDays + (most - kWaitMinDays) * std::clamp(a_roll, 0.0f, 1.0f);
+    }
+
+    inline int Waves(int a_zones) { return (std::min)(kWavesMost, kWavesLeast + (std::max)(0, a_zones) / kZonesPerWave); }
+
+    inline int WaveSize(float a_roll) { return kWaveLeast + (std::min)(kWaveMost - kWaveLeast, static_cast<int>(std::clamp(a_roll, 0.0f, 1.0f) * (kWaveMost - kWaveLeast + 1))); }
+
+    // The next wave comes once the last is down: a_launched waves so far of a_total, a_alive of the last still standing.
+    enum class Next : std::uint8_t
+    {
+        Hold,      // someone of the wave is up
+        Launch,    // send the next wave
+        Defended,  // every wave came and is down
+    };
+
+    inline Next NextWave(int a_launched, int a_total, int a_alive)
+    {
+        if (a_alive > 0) {
+            return Next::Hold;
+        }
+        return a_launched < a_total ? Next::Launch : Next::Defended;
+    }
+
+    // Whether the fight is on for CJ at a_distance from the place (units, in Tamriel); a_fighting whether it was on.
+    inline bool InRange(bool a_fighting, float a_distance) { return a_distance <= (a_fighting ? kAttackLeave : kAttackRange); }
+
+    // The attack under way: on a held zone, with a_left days to its deadline.
+    struct Attack
+    {
+        bool  on = false;
+        Zone  zone;
+        float left = 0.0f;  // game days to the deadline
+    };
+
+    struct Clock
+    {
+        float  wait = -1.0f;  // game days to the next attack; under 0 none is waited for yet
+        bool   hasLast = false;
+        Zone   last;  // the zone attacked last
+        Attack attack;
     };
 
     struct Record
     {
         std::vector<Held> zones;
+        Clock             clock;
     };
 
     inline const Held* HeldAt(const Record& a_record, Zone a_zone)
@@ -224,19 +314,127 @@ namespace AhShitRim::Turf
                 return Taken::Place;
             }
         }
-        Held held{ a_zone, a_place.location, a_days, 0.0f, {} };
+        Held held{ a_zone, a_place.location, a_days, {} };
         held.places.push_back(std::move(a_place));
         a_record.zones.push_back(std::move(held));
         return Taken::Zone;
     }
 
+
+    // ---- The clock ----
+
+    // The zone to hit, a_roll (0 to 1) picking among the held ones but the one attacked last.
+    inline std::optional<Zone> PickZone(const Record& a_record, float a_roll)
+    {
+        std::vector<Zone> from;
+        for (const auto& held : a_record.zones) {
+            if (!a_record.clock.hasLast || !(held.zone == a_record.clock.last)) {
+                from.push_back(held.zone);
+            }
+        }
+        if (from.empty()) {
+            return std::nullopt;
+        }
+        const auto at = static_cast<std::size_t>(std::clamp(a_roll, 0.0f, 1.0f) * static_cast<float>(from.size()));
+        return from[(std::min)(at, from.size() - 1)];
+    }
+
+    struct Rolls
+    {
+        float wait = 0.5f;  // 0 to 1: how long the wait is
+        float pick = 0.5f;  // 0 to 1: which zone
+    };
+
+    enum class Step : std::uint8_t
+    {
+        None,
+        Started,  // an attack began on Outcome::zone
+        Lost,     // its deadline passed unbeaten: Lose that zone
+    };
+
+    struct Outcome
+    {
+        Step step = Step::None;
+        Zone zone;
+    };
+
+    // a_days of game time passed while CJ had the player. a_debugWait, when over 0, is the wait in game days instead of
+    // the curve's ([Debug] TurfAttackHours). Under kAttackFromZones nothing is waited for: a clock that was running
+    // starts again when the third zone is held.
+    inline Outcome Tick(Record& a_record, float a_days, Rolls a_rolls, float a_debugWait = 0.0f)
+    {
+        auto& clock = a_record.clock;
+        const int zones = static_cast<int>(a_record.zones.size());
+        if (clock.attack.on) {
+            if (!HeldAt(a_record, clock.attack.zone)) {
+                clock.attack = {};  // the zone went some other way
+                return {};
+            }
+            clock.attack.left -= a_days;
+            if (clock.attack.left <= 0.0f) {
+                const auto zone = clock.attack.zone;
+                clock.attack = {};
+                clock.wait = -1.0f;
+                return { Step::Lost, zone };
+            }
+            return {};
+        }
+        if (zones < kAttackFromZones) {
+            clock.wait = -1.0f;
+            return {};
+        }
+        if (clock.wait < 0.0f) {
+            clock.wait = a_debugWait > 0.0f ? a_debugWait : WaitDays(zones, a_rolls.wait);
+            return {};
+        }
+        clock.wait -= a_days;
+        if (clock.wait > 0.0f) {
+            return {};
+        }
+        clock.wait = -1.0f;
+        const auto zone = PickZone(a_record, a_rolls.pick);
+        if (!zone) {
+            return {};
+        }
+        clock.attack = { true, *zone, kDeadlineDays };
+        clock.hasLast = true;
+        clock.last = *zone;
+        return { Step::Started, *zone };
+    }
+
+    // The wave's last one fell: the attack is beaten, and the next waits its turn.
+    inline void Defend(Record& a_record)
+    {
+        a_record.clock.attack = {};
+        a_record.clock.wait = -1.0f;
+    }
+
+    // Grove Street loses a_zone: gone from the record, with what it held, for the caller to take the homies and the
+    // no reset off its places. Nothing if it wasn't held.
+    inline std::optional<Held> Lose(Record& a_record, Zone a_zone)
+    {
+        const auto it = std::find_if(a_record.zones.begin(), a_record.zones.end(), [&](const Held& a_held) { return a_held.zone == a_zone; });
+        if (it == a_record.zones.end()) {
+            return std::nullopt;
+        }
+        auto held = std::move(*it);
+        a_record.zones.erase(it);
+        if (a_record.clock.attack.on && a_record.clock.attack.zone == a_zone) {
+            a_record.clock.attack = {};
+        }
+        return held;
+    }
+
     // ---- The co-save record ----
 
-    // ASGT version 1: the zone count, then each zone: x, y (int32), taker (form id), since and attackAt (game days,
-    // float), the place count, then each place: its location (form id), its base count and the bases. Little-endian,
-    // the form ids as the save had them (Turf.cpp resolves them for the load order).
+    // ASGT version 2: the zone count, then each zone: x, y (int32), taker (form id), since (game days, float), the place
+    // count, then each place: its location (form id), its base count and the bases; then the clock: the days to the next
+    // attack (float, under 0 none), whether a zone was attacked last (uint32) and its x and y (int32), whether an attack is
+    // on (uint32), its zone x and y (int32) and the days left to its deadline (float). Little-endian, the form ids as the
+    // save had them (Turf.cpp resolves them for the load order). Version 1 had each zone's attackAt (float, unused) after
+    // since and no clock; it reads, the clock starting afresh.
     inline constexpr std::uint32_t kRecordType = 0x54475341;  // "ASGT"
-    inline constexpr std::uint32_t kVersion = 1;
+    inline constexpr std::uint32_t kVersion = 2;
     inline constexpr std::size_t   kMaxZones = 1024;  // a damaged record can't ask for more
     inline constexpr std::size_t   kMaxPlaces = 64;
 
@@ -255,7 +453,6 @@ namespace AhShitRim::Turf
             put(held.zone.y);
             put(held.taker);
             put(held.since);
-            put(held.attackAt);
             const auto places = (std::min)(held.places.size(), kMaxPlaces);
             put(static_cast<std::uint32_t>(places));
             for (std::size_t p = 0; p < places; ++p) {
@@ -268,6 +465,15 @@ namespace AhShitRim::Turf
                 }
             }
         }
+        const auto& clock = a_record.clock;
+        put(clock.wait);
+        put(static_cast<std::uint32_t>(clock.hasLast ? 1 : 0));
+        put(clock.last.x);
+        put(clock.last.y);
+        put(static_cast<std::uint32_t>(clock.attack.on ? 1 : 0));
+        put(clock.attack.zone.x);
+        put(clock.attack.zone.y);
+        put(clock.attack.left);
         return out;
     }
 
@@ -295,7 +501,9 @@ namespace AhShitRim::Turf
         for (std::uint32_t z = 0; z < zones; ++z) {
             Held          held;
             std::uint32_t places = 0;
-            if (!get(held.zone.x) || !get(held.zone.y) || !get(held.taker) || !get(held.since) || !get(held.attackAt) || !get(places) || places > kMaxPlaces) {
+            float unused = 0.0f;  // version 1's attackAt
+            if (!get(held.zone.x) || !get(held.zone.y) || !get(held.taker) || !get(held.since) || (a_version < 2 && !get(unused)) || !get(places) ||
+                places > kMaxPlaces) {
                 return false;
             }
             for (std::uint32_t p = 0; p < places; ++p) {
@@ -313,6 +521,22 @@ namespace AhShitRim::Turf
                 held.places.push_back(std::move(place));
             }
             record.zones.push_back(std::move(held));
+        }
+        if (a_version >= 2) {
+            auto&         clock = record.clock;
+            std::uint32_t hasLast = 0, on = 0;
+            if (!get(clock.wait) || !get(hasLast) || !get(clock.last.x) || !get(clock.last.y) || !get(on) || !get(clock.attack.zone.x) ||
+                !get(clock.attack.zone.y) || !get(clock.attack.left)) {
+                return false;
+            }
+            // What a damaged record could ask for is held to what the rules give: no negative or endless waits.
+            clock.wait = std::isfinite(clock.wait) ? std::clamp(clock.wait, -1.0f, 30.0f) : -1.0f;
+            clock.hasLast = hasLast != 0;
+            clock.attack.on = on != 0 && std::isfinite(clock.attack.left);
+            clock.attack.left = std::isfinite(clock.attack.left) ? std::clamp(clock.attack.left, 0.0f, kDeadlineDays) : 0.0f;
+            if (!clock.attack.on) {
+                clock.attack = {};
+            }
         }
         if (at != a_size) {
             return false;

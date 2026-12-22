@@ -1844,7 +1844,9 @@ namespace AhShitRim::PlayerSync
                 const float since = shown == std::chrono::steady_clock::time_point{} ? 1e9f : std::chrono::duration<float>(now - shown).count();
                 if (Wanted::QuickNag(pressed, since)) {
                     shown = now;
-                    SaHud::ShowHelp("Lose the heat first. You can't quick save or quickload while the law is after you.", 4.0f);
+                    SaHud::ShowHelp(Turf::Attackers() > 0 ? "Finish the fight first. You can't quick save or quickload while Grove Street's turf is under attack."
+                                                          : "Lose the heat first. You can't quick save or quickload while the law is after you.",
+                        4.0f);
                 }
                 return false;
             }
