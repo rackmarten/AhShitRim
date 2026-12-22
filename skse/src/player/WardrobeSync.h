@@ -16,7 +16,7 @@ namespace SKSE
 // CJ's clothes (the rules and the co-save record are in protocol/cpp/wardrobe.h): the catalogue of what San Andreas's shops
 // sell, read from the player's own install for the \ menu's Wardrobe, and the outfit CJ wears over what he started in. The
 // outfit is Skyrim's to keep: a choice in the menu is sent to San Andreas as a request over the input slot, the whole
-// outfit again at every handover (a loaded save, a fast travel, F10 and back) a request at a time. It is in the co-save as
+// outfit again at every handover (a loaded save, a fast travel, F10 and back), whole, a request at a time. It is in the co-save as
 // its own record ("ASOF"). Main thread only.
 namespace AhShitRim::Wardrobe
 {
@@ -33,8 +33,9 @@ namespace AhShitRim::Wardrobe
     void Wear(std::uint16_t a_index);
     void TakeOff(std::uint8_t a_part);
 
-    // Every frame San Andreas has the player: sends the queued requests, and queues the whole outfit again for a new handover.
-    void Update(bool a_owned, std::uint32_t a_handover, float a_delta);
+    // Every frame San Andreas has the player: queues the whole outfit again for a new handover, and sends the queued requests
+    // once San Andreas has posed CJ for this handover (a_posed, a_poseFrame: its frame counter), a few of its frames apart.
+    void Update(bool a_owned, std::uint32_t a_handover, bool a_posed, std::uint32_t a_poseFrame);
 
     // The test kit: what CJ wears over his start, as the texture names ("part texture").
     std::vector<std::string> DebugOutfit();

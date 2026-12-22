@@ -5,7 +5,10 @@
 // what Skyrim keeps for the save is read back with asr.outfit. Then F10 and back (the outfit goes on again at the new handover),
 // and a save and a load (the outfit's own co-save record, put on again once San Andreas has the player). The shots are judged by
 // eye: hair, torso and shoes visibly change and stay changed. The menu is hidden from shots (no hud=true), so CJ is shot with it
-// open. The save this makes is Skyrim's AsrWardrobe, deleted again by the run's last step.
+// open. A save made before any change (AsrWardrobeStart) is loaded last: CJ comes back in his start clothes, the clothes of the
+// other save undone in San Andreas as well as in Skyrim's outfit (San Andreas keeps CJ's clothes from one handover to the next,
+// so a save with fewer changes must undress him). The two saves, AsrWardrobeStart and AsrWardrobe, stay in Skyrim's Saves folder.
+// asr.outfit reads Skyrim's side: that San Andreas wears the same is what the shots show.
 // scripts/skytest.ps1 run scenarios/menu-wardrobe.json (scenarios/README.md). Needs protocol v42.
 {
   "name": "menu-wardrobe",
@@ -21,6 +24,8 @@
     { "label": "San Andreas builds CJ's ground", "cmd": "wait", "seconds": 3 },
     { "label": "San Andreas's shops list their clothes and nothing is worn over his start", "cmd": "asr.outfit", "expect": ["catalogue > 200", "worn.length == 0"] },
 
+    { "label": "a save before any change", "cmd": "console", "command": "save AsrWardrobeStart" },
+    { "cmd": "wait", "seconds": 3 },
     { "label": "CJ as he starts: front, back and close on the head and the feet", "cmd": "screenshot", "name": "start-front", "camera": "orbit player yaw=180 distance=230 height=60 pitch=3", "settle": 8 },
     { "cmd": "screenshot", "name": "start-back", "camera": "orbit player yaw=0 distance=230 height=60 pitch=3", "settle": 8 },
     { "cmd": "screenshot", "name": "start-head", "camera": "orbit player yaw=180 distance=90 height=105 pitch=0", "settle": 8 },
@@ -132,7 +137,15 @@
     { "cmd": "asr.key", "keys": "dik:0x2B", "close": false },
     { "cmd": "asr.menu", "expect": "open == false" },
 
-    { "label": "the run's save out of the way, nothing held", "cmd": "console", "command": "coc Riverwood" },
+    { "label": "the save from before any change: CJ in his start clothes again, nothing worn over them", "cmd": "console", "command": "load AsrWardrobeStart" },
+    { "cmd": "wait", "seconds": 12 },
+    { "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 5 },
+    { "cmd": "asr.outfit", "expect": ["worn.length == 0"] },
+    { "cmd": "screenshot", "name": "start-again-front", "camera": "orbit player yaw=180 distance=230 height=60 pitch=3", "settle": 8 },
+    { "cmd": "screenshot", "name": "start-again-back", "camera": "orbit player yaw=0 distance=230 height=60 pitch=3", "settle": 8 },
+    { "cmd": "screenshot", "name": "start-again-head", "camera": "orbit player yaw=180 distance=90 height=105 pitch=0", "settle": 8 },
+    { "cmd": "screenshot", "name": "start-again-feet", "camera": "orbit player yaw=180 distance=110 height=12 pitch=8", "settle": 8 },
     { "cmd": "input", "release": true }
   ]
 }

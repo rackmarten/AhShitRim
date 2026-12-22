@@ -11,6 +11,7 @@
 #include <CPlayerPed.h>
 #include <common.h>
 
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -27,16 +28,20 @@ namespace AhShitRim::Wardrobe
         bool      pending = false;
         int       idle = 0;
 
-        // San Andreas's own shopping.dat, read once from its folder (the game's working directory).
+        // San Andreas's own shopping.dat, read once from the folder of the game's exe (the folder Skyrim's plugin reads its copy from:
+        // [SanAndreas] Path, which is where the launcher starts the game).
         void EnsureLoaded()
         {
             if (loaded) {
                 return;
             }
             loaded = true;
-            std::ifstream file("data\\shopping.dat", std::ios::binary);
+            wchar_t exe[MAX_PATH] = {};
+            GetModuleFileNameW(nullptr, exe, MAX_PATH);
+            const auto path = std::filesystem::path(exe).parent_path() / "data" / "shopping.dat";
+            std::ifstream file(path, std::ios::binary);
             if (!file) {
-                Log("wardrobe: data\\shopping.dat can't be read, no clothes to put on");
+                Log(std::format("wardrobe: {} can't be read, no clothes to put on", path.string()));
                 return;
             }
             const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -65,6 +70,9 @@ namespace AhShitRim::Wardrobe
                 Log(std::format("wardrobe: item {} is not in the list of {}", index, catalogue.Size()));
                 return;
             }
+            if (clothes->m_anTextureKeys[item->part] == item->key) {
+                return;  // already on: the outfit comes again at every handover, and nothing is built for it
+            }
             clothes->SetTextureAndModel(item->texture.c_str(), item->model.c_str(), item->part);
             Log(std::format("wardrobe: {} ({}) goes on part {}", item->texture, item->model, item->part));
         } else if (a_kind == Protocol::kWearOff) {
@@ -72,6 +80,9 @@ namespace AhShitRim::Wardrobe
             if (SlotOf(part) == Slot::Count || !Optional(SlotOf(part))) {
                 Log(std::format("wardrobe: part {} can't be taken off", part));
                 return;
+            }
+            if (clothes->m_anTextureKeys[part] == 0) {
+                return;  // already bare
             }
             clothes->SetTextureAndModel(0u, 0u, part);  // no texture and no model: the part is bare
             Log(std::format("wardrobe: part {} comes off", part));
@@ -83,9 +94,9 @@ namespace AhShitRim::Wardrobe
         idle = 0;
     }
 
-    void Update(CPlayerPed* a_ped)
+    void Update(CPlayerPed* a_ped, bool a_busy)
     {
-        if (!pending || ++idle < kSettleFrames) {
+        if (!pending || ++idle < kSettleFrames || a_busy) {
             return;
         }
         pending = false;

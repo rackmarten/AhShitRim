@@ -1488,7 +1488,7 @@ namespace AhShitRim::PlayerSync
             People::Update(a_player, state.anchor, valid ? &pose : nullptr, scene || MenuHasInput());
             WorldPickups::Update(a_player, state.anchor, state.handover, a_delta, valid ? &pose : nullptr, Vitals::IsWasted() || state.reanchoring);
             Homies::Update(a_player, state.anchor, state.handover, valid ? &pose : nullptr, onFoot && !MenuHasInput(), target.id, a_delta);  // v39: the Grove Street crew
-            Wardrobe::Update(state.owned, state.handover, a_delta);  // v42: CJ's outfit, put on again at each handover
+            Wardrobe::Update(state.owned, state.handover, valid, valid ? pose.frame : 0);  // v42: CJ's outfit, sent whole at each handover
             ModelView::EndFrame();
             HideSneakEye(!state.sneak);
 

@@ -56,7 +56,7 @@ namespace AhShitRim::Wardrobe
         SKSE::log::info("wardrobe: CJ takes off part {}", a_part);
     }
 
-    void Update(bool a_owned, std::uint32_t a_handover, float a_delta)
+    void Update(bool a_owned, std::uint32_t a_handover, bool a_posed, std::uint32_t a_poseFrame)
     {
         if (!a_owned) {
             state.sent = false;  // the next handover puts it on again
@@ -69,12 +69,11 @@ namespace AhShitRim::Wardrobe
             for (const auto& request : state.outfit.Requests(state.catalogue)) {
                 state.queue.Push(request);
             }
-            if (!state.queue.Empty()) {
-                SKSE::log::info("wardrobe: handover {}: putting the outfit on again ({} items)", a_handover, state.queue.Size());
-            }
+            SKSE::log::info("wardrobe: handover {}: sending the outfit ({} requests, {} changed from his start)", a_handover, state.queue.Size(),
+                state.outfit.Entries().size());
         }
         Request request;
-        if (state.queue.Step(a_delta, request)) {
+        if (a_posed && state.queue.Step(a_poseFrame, request)) {
             PlayerSync::RequestTune(request.kind, request.arg0, request.arg1);
         }
     }
@@ -92,7 +91,7 @@ namespace AhShitRim::Wardrobe
     void Save(SKSE::SerializationInterface* a_intfc)
     {
         if (state.outfit.Empty()) {
-            return;  // nothing changed: a save without the record loads as CJ's start
+            return;  // nothing changed: a save without the record loads as CJ's start (Revert empties the outfit, the handover sends it)
         }
         const auto bytes = state.outfit.Write();
         if (!a_intfc->WriteRecord(kRecordType, kVersion, bytes.data(), static_cast<std::uint32_t>(bytes.size()))) {

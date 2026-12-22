@@ -125,7 +125,17 @@ TEST_CASE("the outfit starts as San Andreas dresses CJ and keeps what the player
     CHECK(outfit.KeyOf(kShoes) == Gxt::KeyHash("sneakerbincblk"));
     CHECK(outfit.KeyOf(kHats) == 0);
     CHECK(outfit.KeyOf(kHair) == Gxt::KeyHash("player_face"));  // his own cut, the barber's first
-    CHECK(outfit.Requests(catalogue).empty());  // nothing to put on again
+    // the whole state goes at a handover even when nothing changed: the start's items and a bare slot for each optional one
+    const auto start = outfit.Requests(catalogue);
+    REQUIRE(start.size() == 8);
+    CHECK(start[0] == WearRequest(10));  // hair: player_face
+    CHECK(start[1] == WearRequest(3));   // torso: vest
+    CHECK(start[2] == WearRequest(4));   // legs: jeansdenim
+    CHECK(start[3] == WearRequest(5));   // shoes: sneakerbincblk
+    CHECK(start[4] == TakeOffRequest(kHats));
+    CHECK(start[5] == TakeOffRequest(kGlasses));
+    CHECK(start[6] == TakeOffRequest(kChains));
+    CHECK(start[7] == TakeOffRequest(kWatches));
 
     outfit.Wear(*catalogue.At(2));  // the black vest
     outfit.Wear(*catalogue.At(6));  // a cap
@@ -146,19 +156,26 @@ TEST_CASE("the outfit starts as San Andreas dresses CJ and keeps what the player
     CHECK(worn[7] == 0);  // a tattoo's part: nothing
 }
 
-TEST_CASE("the outfit is put on again as one request for each thing worn")
+TEST_CASE("the outfit is sent whole: a request for each slot, what he wears or bare")
 {
     const auto catalogue = Loaded();
     Outfit     outfit;
     outfit.Wear(*catalogue.At(11));  // the afro
     outfit.Wear(*catalogue.At(5));   // low-tops
+    outfit.Wear(*catalogue.At(6));   // a cap
     const auto requests = outfit.Requests(catalogue);
-    REQUIRE(requests.size() == 2);
-    CHECK(requests[0] == WearRequest(11));
-    CHECK(requests[1] == WearRequest(5));
+    REQUIRE(requests.size() == 8);
+    CHECK(requests[0] == WearRequest(11));  // the afro
+    CHECK(requests[3] == WearRequest(5));   // low-tops
+    CHECK(requests[4] == WearRequest(6));   // the cap
+    CHECK(requests[5] == TakeOffRequest(kGlasses));
     CHECK(requests[0].kind == Protocol::kWearItem);
     CHECK(requests[0].arg0 == 11);
     CHECK(requests[0].arg1 == 0);
+    // a smaller outfit sent after it undresses him: what the first had that this one lacks is taken off
+    Outfit smaller;
+    const auto bare = smaller.Requests(catalogue);
+    CHECK(bare[4] == TakeOffRequest(kHats));
     CHECK(WearRequest(0x1234).arg0 == 0x34);
     CHECK(WearRequest(0x1234).arg1 == 0x12);
     CHECK(TakeOffRequest(kHats).kind == Protocol::kWearOff);
@@ -168,8 +185,10 @@ TEST_CASE("the outfit is put on again as one request for each thing worn")
     Catalogue other;
     REQUIRE(other.Load("section Clothes\n sneakerbincblk SNKBBLK sneaker 3 respect 1 sexy 1 50\nend\n", nullptr));
     const auto fewer = outfit.Requests(other);
-    REQUIRE(fewer.size() == 1);
+    // no hair, torso or legs there, and not the cap either (left out, not taken off); the low-tops are item 0; the bare slots are bare
+    REQUIRE(fewer.size() == 4);
     CHECK(fewer[0] == WearRequest(0));
+    CHECK(fewer[1] == TakeOffRequest(kGlasses));
 }
 
 TEST_CASE("the outfit's co-save record round trips")
@@ -234,32 +253,38 @@ TEST_CASE("a record that doesn't read leaves the outfit empty")
     CHECK(back.Entries()[0].key == 2);
 }
 
-TEST_CASE("a batch of requests goes out one at a time, kRequestSpacing apart")
+TEST_CASE("a batch of requests goes out one at a time, kRequestFrames of San Andreas's frames apart")
 {
     Queue   queue;
     Request out;
-    CHECK_FALSE(queue.Step(0.016f, out));  // nothing queued
+    CHECK_FALSE(queue.Step(100, out));  // nothing queued
     queue.Push(WearRequest(1));
     queue.Push(WearRequest(2));
     queue.Push(TakeOffRequest(kHats));
     CHECK(queue.Size() == 3);
-    REQUIRE(queue.Step(0.016f, out));  // the first at once
+    REQUIRE(queue.Step(100, out));  // the first at once
     CHECK(out == WearRequest(1));
-    CHECK_FALSE(queue.Step(0.016f, out));
-    CHECK_FALSE(queue.Step(0.05f, out));
-    REQUIRE(queue.Step(0.06f, out));
+    CHECK_FALSE(queue.Step(100, out));  // the same frame
+    CHECK_FALSE(queue.Step(101, out));
+    CHECK_FALSE(queue.Step(102, out));
+    REQUIRE(queue.Step(103, out));
     CHECK(out == WearRequest(2));
-    CHECK_FALSE(queue.Step(0.1f, out));
-    REQUIRE(queue.Step(0.05f, out));
+    CHECK_FALSE(queue.Step(105, out));
+    REQUIRE(queue.Step(140, out));  // a stall in San Andreas delays the next, it doesn't lose one
     CHECK(out == TakeOffRequest(kHats));
     CHECK(queue.Empty());
-    CHECK_FALSE(queue.Step(1.0f, out));
+    CHECK_FALSE(queue.Step(500, out));
 
     queue.Push(WearRequest(3));
-    REQUIRE(queue.Step(0.016f, out));  // a request after a long wait is not held back
+    REQUIRE(queue.Step(501, out));
     queue.Push(WearRequest(4));
     queue.Clear();
     CHECK(queue.Empty());
+
+    // a San Andreas that restarted counts frames from the start again: the first request of its run still goes out
+    queue.Push(WearRequest(5));
+    REQUIRE(queue.Step(2, out));
+    CHECK(out == WearRequest(5));
 }
 
 namespace

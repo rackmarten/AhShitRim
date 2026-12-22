@@ -9,8 +9,10 @@
 //
 // The outfit is what CJ wears over the clothes San Andreas gave him: only the slots the player changed. It goes in the
 // co-save as its own record ("ASOF"), by texture key (San Andreas's own hash of the texture's name, so it survives another
-// install's list), and is put on again at every handover and load: a request a frame at a short spacing, since San Andreas
-// reads the input once a frame and a request in the frame of another replaces it.
+// install's list). CJ keeps his clothes in San Andreas from one handover to the next, so every handover sends the whole
+// state, a request for each of the eight slots (what he wears, the start's default, or bare), and a save with a smaller
+// outfit than the one before it undresses him. San Andreas ignores a request for what he already wears. The requests go
+// out a few San Andreas frames apart, since it reads the input once a frame and a request in the frame of another replaces it.
 //
 // Header-only and free of game types, so the protocol tests cover it; skse/src/player/WardrobeSync.cpp feeds it and
 // sa/src/wardrobe.cpp puts the clothes on.
@@ -46,7 +48,7 @@ namespace AhShitRim::Wardrobe
 
     inline constexpr std::uint32_t kRecordType = 0x464F5341;  // "ASOF"
     inline constexpr std::uint32_t kVersion = 1;
-    inline constexpr float         kRequestSpacing = 0.12f;  // seconds between two requests of a batch: San Andreas runs at 30 a second
+    inline constexpr std::uint32_t kRequestFrames = 3;  // San Andreas frames between two requests of a batch (it runs at 30 a second)
 
     // The menu's slots, in its order.
     enum class Slot : std::uint8_t
@@ -135,7 +137,8 @@ namespace AhShitRim::Wardrobe
     }
     constexpr Request TakeOffRequest(std::uint8_t a_part) { return { Protocol::kWearOff, a_part, 0 }; }
 
-    // The requests of a batch go out one at a time, kRequestSpacing apart.
+    // The requests of a batch go out one at a time, kRequestFrames of San Andreas's own frames apart (the pose's counter, so a
+    // stall in San Andreas doesn't lose one).
     class Queue
     {
     public:
@@ -144,26 +147,24 @@ namespace AhShitRim::Wardrobe
         bool Empty() const { return _queue.empty(); }
         std::size_t Size() const { return _queue.size(); }
 
-        // a_delta seconds have passed: the request to send now, if it is time for one.
-        bool Step(float a_delta, Request& a_out)
+        // a_frame: San Andreas's frame counter now (a pose for this handover has come in). The request to send now, if it is
+        // time for one: the first at once, then one when the counter has moved kRequestFrames on.
+        bool Step(std::uint32_t a_frame, Request& a_out)
         {
-            _wait -= a_delta;
-            if (_queue.empty()) {
-                _wait = (std::max)(_wait, 0.0f);
-                return false;
-            }
-            if (_wait > 0.0f) {
+            if (_queue.empty() || (_sent && a_frame - _last < kRequestFrames)) {
                 return false;
             }
             a_out = _queue.front();
             _queue.pop_front();
-            _wait = kRequestSpacing;
+            _sent = true;
+            _last = a_frame;
             return true;
         }
 
     private:
         std::deque<Request> _queue;
-        float               _wait = 0.0f;
+        bool                _sent = false;
+        std::uint32_t       _last = 0;
     };
 
     // ---- The catalogue ----
@@ -306,12 +307,18 @@ namespace AhShitRim::Wardrobe
             return worn;
         }
 
-        // What puts the outfit on: a request for each entry the catalogue still knows (another install may not).
+        // What puts the whole outfit on, for a handover: for each slot, in the menu's order, a request to wear what CJ wears there
+        // (an item the catalogue doesn't know, as another install's list may not, is left out) or, for a bare optional
+        // slot, to take it off.
         std::vector<Request> Requests(const Catalogue& a_catalogue) const
         {
             std::vector<Request> out;
-            for (const auto& entry : _entries) {
-                if (const auto at = a_catalogue.IndexOf(entry.key, entry.part); at >= 0) {
+            for (int s = 0; s < static_cast<int>(Slot::Count); s++) {
+                const auto part = PartOf(static_cast<Slot>(s));
+                const auto key = KeyOf(part);
+                if (key == 0) {
+                    out.push_back(TakeOffRequest(part));
+                } else if (const auto at = a_catalogue.IndexOf(key, part); at >= 0) {
                     out.push_back(WearRequest(static_cast<std::uint16_t>(at)));
                 }
             }

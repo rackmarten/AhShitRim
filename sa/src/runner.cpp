@@ -411,7 +411,9 @@ namespace AhShitRim::Runner
             state.tuneCount = a_input.tuneCount;
             Tuning::Update();
             if (owned) {
-                Wardrobe::Update(a_ped);
+                // Rebuilding CJ re-adds him to the world and idles him: not while he gets in or out, is Wasted or is arrested.
+                const bool busy = GettingInOrOut(a_ped) || state.wasted || (a_input.flags & Protocol::kInputBusted) != 0;
+                Wardrobe::Update(a_ped, busy);
             }
             state.haveSpawn = true;
             Audio::OnInput(a_input, Audio::HasRadio(Vehicles::Driven(a_ped)));
