@@ -19,6 +19,7 @@
 #include "player/Activation.h"
 #include "player/Arms.h"
 #include "player/DebugMenu.h"
+#include "player/WardrobeSync.h"
 #include "player/Headlights.h"
 #include "player/LockOn.h"
 #include "player/Missions.h"
@@ -2567,6 +2568,18 @@ namespace AhShitRim::TestKit
                     }
                     return JsonObject{ { "open", view.open }, { "title", view.title }, { "rows", std::move(rows) }, { "selected", view.selected },
                         { "depth", view.depth }, { "why", view.help } };
+                });
+
+            SkseTestKit::AddCommand("asr.outfit", "",
+                "What CJ wears over the clothes San Andreas starts him in (v42, the \\ menu's wardrobe), as Skyrim keeps it for the co-save: each as "
+                "\"<clothes part> <texture name>\" (part 0 torso, 1 hair, 2 legs, 3 shoes, 13 chains, 14 watches, 15 glasses, 16 hats), and how many "
+                "clothes the install's shops list",
+                [](Call&) -> Json {
+                    JsonArray worn;
+                    for (const auto& entry : Wardrobe::DebugOutfit()) {
+                        worn.emplace_back(entry);
+                    }
+                    return JsonObject{ { "worn", std::move(worn) }, { "catalogue", Wardrobe::Clothes().Size() } };
                 });
 
             SkseTestKit::AddTask("asr.give", "<weapon> [ammo=<n>]",

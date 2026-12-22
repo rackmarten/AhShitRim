@@ -20,6 +20,7 @@
 #include "pose.h"
 #include "scenes.h"
 #include "tuning.h"
+#include "wardrobe.h"
 #include "vitals.h"
 #include "vehicle_kinds.h"
 #include "vehicles.h"
@@ -401,10 +402,17 @@ namespace AhShitRim::Runner
             state.spawnCount = a_input.spawnCount;
             // A tuning request (v41): the first value read only seeds the count, as the spawn's does.
             if (state.haveSpawn && a_input.tuneCount != state.tuneCount && owned) {
-                Tuning::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);
+                if (a_input.tuneKind == Protocol::kWearItem || a_input.tuneKind == Protocol::kWearOff) {
+                    Wardrobe::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);  // v42: CJ's clothes
+                } else {
+                    Tuning::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);
+                }
             }
             state.tuneCount = a_input.tuneCount;
             Tuning::Update();
+            if (owned) {
+                Wardrobe::Update(a_ped);
+            }
             state.haveSpawn = true;
             Audio::OnInput(a_input, Audio::HasRadio(Vehicles::Driven(a_ped)));
             const bool following = Scenes::OnInput(a_ped, a_input, owned);

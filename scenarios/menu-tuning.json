@@ -1,5 +1,5 @@
 // The \ menu (v41): vehicles and tuning, on the keyboard and on the pad. CJ on foot in Riverwood opens the menu with \:
-// Vehicles is there, Tuning and Wardrobe are dark grey and say why in the help box (a shot of each). A Sultan is chosen
+// Vehicles and Wardrobe are there, Tuning is dark grey and says why in the help box (a shot of it). A Sultan is chosen
 // from Vehicles, Cars; the menu closes and the car stands in front of CJ, who gets in. Then the menu's Tuning: colour 1 and
 // 2 stepped with D, wheels, a spoiler and the 5x nitro each put on from their pages, read back from San Andreas's pose
 // (asr.tuning); shots of the menu and of the car from every side (orbit asr.vehicle:). CJ gets out, walks off and comes
@@ -7,7 +7,7 @@
 // d-pad browses, A chooses, the d-pad's sides change a colour in the car and Y goes back, then the chord closes it.
 // The menu's rows are listed by asr.menu (a greyed row in brackets, the highlighted one with a '>'); goto puts the highlight on
 // a row by name where a hundred vehicles would take a hundred key presses.
-// scripts/skytest.ps1 run scenarios/menu-tuning.json (scenarios/README.md). Needs protocol v41.
+// scripts/skytest.ps1 run scenarios/menu-tuning.json (scenarios/README.md). Needs protocol v42 (the Wardrobe row's own checks are in menu-wardrobe.json).
 {
   "name": "menu-tuning",
   "steps": [
@@ -24,8 +24,8 @@
 
     { "label": "\\ opens the menu on foot", "cmd": "asr.key", "keys": "dik:0x2B", "close": false },
     { "cmd": "wait", "seconds": 0.5 },
-    { "label": "Vehicles, then Tuning and Wardrobe in brackets (dark grey); the highlight on Vehicles", "cmd": "asr.menu",
-      "expect": ["open == true", "title == Menu", "rows.length == 3", "rows.0 == \"> Vehicles\"", "rows.1 == \"  [Tuning]\"", "rows.2 == \"  [Wardrobe]\"", "depth == 0"] },
+    { "label": "Vehicles and Wardrobe, Tuning in brackets (dark grey, CJ is on foot); the highlight on Vehicles", "cmd": "asr.menu",
+      "expect": ["open == true", "title == Menu", "rows.length == 3", "rows.0 == \"> Vehicles\"", "rows.1 == \"  [Tuning]\"", "rows.2 == \"  Wardrobe\"", "depth == 0"] },
     { "cmd": "screenshot", "name": "menu-foot", "hud": true },
 
     { "label": "S: down to Tuning", "cmd": "asr.keyhold", "key": "s", "seconds": 0.15 },
@@ -34,8 +34,8 @@
     { "cmd": "screenshot", "name": "menu-tuning-greyed", "hud": true },
     { "label": "E on it: refused", "cmd": "asr.key", "keys": "E", "close": false },
     { "label": "still on the list, and the help box still says why", "cmd": "asr.menu", "expect": ["depth == 0", "title == Menu", "why matches Get in a vehicle first"] },
-    { "label": "S: Wardrobe, greyed until it exists", "cmd": "asr.keyhold", "key": "s", "seconds": 0.15 },
-    { "cmd": "asr.menu", "expect": ["selected == 2", "why matches wardrobe"] },
+    { "label": "S: Wardrobe, which works on foot: the help box shows the keys, not a reason", "cmd": "asr.keyhold", "key": "s", "seconds": 0.15 },
+    { "cmd": "asr.menu", "expect": ["selected == 2", "why.length == 0"] },
     { "label": "W twice: back up to Vehicles (W/S wrap round the three rows)", "cmd": "asr.keyhold", "key": "w", "seconds": 0.15 },
     { "cmd": "asr.keyhold", "key": "w", "seconds": 0.15 },
     { "cmd": "asr.menu", "expect": ["selected == 0"] },
@@ -63,7 +63,7 @@
 
     { "label": "\\ in the car: Vehicles is greyed now (get out first), Tuning is open", "cmd": "asr.key", "keys": "dik:0x2B", "close": false },
     { "cmd": "wait", "seconds": 0.5 },
-    { "cmd": "asr.menu", "expect": ["open == true", "rows.0 == \"> [Vehicles]\"", "why matches Get out of the vehicle first", "rows.1 == \"  Tuning\""] },
+    { "cmd": "asr.menu", "expect": ["open == true", "rows.0 == \"> [Vehicles]\"", "why matches Get out of the vehicle first", "rows.1 == \"  Tuning\"", "rows.2 == \"  [Wardrobe]\""] },
     { "cmd": "screenshot", "name": "menu-in-car", "hud": true },
     { "cmd": "asr.keyhold", "key": "s", "seconds": 0.15 },
     { "cmd": "asr.key", "keys": "E", "close": false },
