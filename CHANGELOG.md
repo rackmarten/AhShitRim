@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-22
+
+A fix from a player's report: CJ could no longer be Wasted once Skyrim's player had levelled up.
+
 ### Added
 
 - A test kit check for Wasted after a level-up (`scenarios/wasted-after-level-up.json`): the player levels up, the game is saved and loaded, and CJ still falls Wasted and wakes at the temple; then saved and loaded again, two wolves attack, and the player is mortal once CJ lets go. `asr.vitals` reports the player's level, health, bleedout, essential flag (and whether it's AhShitRim's), Wasted and combat.
