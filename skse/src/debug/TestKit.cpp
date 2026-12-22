@@ -3697,7 +3697,13 @@ namespace AhShitRim::TestKit
                         if (days <= 0.0 || days > 400.0) {
                             throw Error("days and hours together go from just over 0 to 400 days");
                         }
+                        // Skyrim works the days passed out of its own running total (rawDaysPassed) every frame, so a jump has to
+                        // move that, the hour and the days passed together or it's taken back (days passed 1.48 became 0.48).
+                        calendar->rawDaysPassed += static_cast<float>(days);
                         calendar->gameDaysPassed->value += static_cast<float>(days);
+                        if (calendar->gameHour) {
+                            calendar->gameHour->value = static_cast<float>(std::fmod(calendar->gameHour->value + days * 24.0, 24.0));
+                        }
                     }
                     const auto describe = [](const Turf::DebugPlace& a_place) {
                         JsonArray bases;
