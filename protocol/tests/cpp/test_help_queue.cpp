@@ -80,6 +80,19 @@ TEST_CASE("help box: a key's answer shows at once, and the news it cut short com
     CHECK(queue.Waiting() == 0);
 }
 
+TEST_CASE("help box: a notice a key's answer cut short comes back after the news that waits")
+{
+    Queue queue;
+    queue.Add({ "Autosaving...", 6.0f, Kind::Notice });
+    queue.Add({ "Grove Street lost Embershard.", 8.0f, Kind::News });
+    Run(queue, 1.0f);
+    CHECK(queue.Add({ "You cannot wait in the air.", 6.0f }));
+    Run(queue, 6.5f);
+    CHECK(queue.Text() == "Grove Street lost Embershard.");
+    Run(queue, 4.1f);
+    CHECK(queue.Text() == "Autosaving...");
+}
+
 TEST_CASE("help box: the same message twice waits once, and a flood drops the oldest notices, never the news")
 {
     Queue queue;

@@ -14,7 +14,7 @@ namespace AhShitRim::HudHelp
 {
     enum class Kind
     {
-        Notice,  // Skyrim's own notifications: last in line, and shorter when something waits behind them
+        Notice,  // Skyrim's own notifications (but its answers, HudMessages::Answers): last in line, and shorter when something waits behind them
         News,    // what happened to CJ or Grove Street: goes before the waiting notices
         Reply,   // the answer to a key: shows at once, and the news or notice it cut short comes back after it
     };
@@ -44,7 +44,8 @@ namespace AhShitRim::HudHelp
             }
             if (a_message.kind == Kind::Reply) {
                 if (_now.kind != Kind::Reply && _age < AtLeast(_now)) {
-                    _waiting.push_front(std::move(_now));
+                    // News before all, a notice after the news that waits.
+                    _waiting.insert(_now.kind == Kind::News ? _waiting.begin() : FirstNotice(), std::move(_now));
                 }
                 return Start(std::move(a_message));
             }
@@ -54,13 +55,9 @@ namespace AhShitRim::HudHelp
             if (std::any_of(_waiting.begin(), _waiting.end(), [&](const Message& a_other) { return a_other.text == a_message.text; })) {
                 return false;
             }
-            auto at = _waiting.end();
-            if (a_message.kind == Kind::News) {
-                at = std::find_if(_waiting.begin(), _waiting.end(), [](const Message& a_other) { return a_other.kind == Kind::Notice; });
-            }
-            _waiting.insert(at, std::move(a_message));
+            _waiting.insert(a_message.kind == Kind::News ? FirstNotice() : _waiting.end(), std::move(a_message));
             if (_waiting.size() > kMostWaiting) {
-                const auto notice = std::find_if(_waiting.begin(), _waiting.end(), [](const Message& a_other) { return a_other.kind == Kind::Notice; });
+                const auto notice = FirstNotice();
                 _waiting.erase(notice != _waiting.end() ? notice : _waiting.begin());
             }
             return false;
@@ -108,6 +105,11 @@ namespace AhShitRim::HudHelp
         {
             const float whole = kFadeIn + a_message.hold;
             return a_message.kind == Kind::Reply ? whole : (std::min)(whole, a_message.kind == Kind::News ? kNewsAtLeast : kNoticeAtLeast);
+        }
+
+        std::deque<Message>::iterator FirstNotice()
+        {
+            return std::find_if(_waiting.begin(), _waiting.end(), [](const Message& a_other) { return a_other.kind == Kind::Notice; });
         }
 
         bool Start(Message a_message)

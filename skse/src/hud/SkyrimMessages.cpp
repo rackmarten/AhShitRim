@@ -23,9 +23,11 @@ namespace AhShitRim::SkyrimMessages
             std::mutex  lock;
             std::string zone;
             bool        here = false;  // a location message without a name: the player's location
-            std::vector<std::string> help;  // every one since the last frame, in order
+            std::vector<HudHelp::Message> help;  // every one since the last frame, in order
             DebugCounts counts;
         } caught;
+
+        constexpr float kHelpSeconds = 6.0f;
 
         bool wasOwned = false;
 
@@ -139,7 +141,7 @@ namespace AhShitRim::SkyrimMessages
             caught.counts.helps++;
             caught.counts.lastHelp = help;
             caught.counts.lastRule = verdict.rule;
-            caught.help.push_back(std::move(help));
+            caught.help.push_back({ std::move(help), kHelpSeconds, HudMessages::Answers(type, verdict) ? HudHelp::Kind::Reply : HudHelp::Kind::Notice });
             return true;
         }
         case HudMessages::Action::ZoneName: {
@@ -160,9 +162,9 @@ namespace AhShitRim::SkyrimMessages
 
     void Update(bool a_owned)
     {
-        std::string              zone;
-        std::vector<std::string> help;
-        bool                     here = false;
+        std::string                   zone;
+        std::vector<HudHelp::Message> help;
+        bool                          here = false;
         {
             std::scoped_lock guard(caught.lock);
             zone = std::exchange(caught.zone, {});
@@ -183,8 +185,8 @@ namespace AhShitRim::SkyrimMessages
         if (!zone.empty()) {
             SaHud::ShowZoneName(std::move(zone));
         }
-        for (auto& text : help) {
-            SaHud::ShowHelp(std::move(text), 6.0f, HudHelp::Kind::Notice);
+        for (auto& message : help) {
+            SaHud::ShowHelp(std::move(message.text), message.hold, message.kind);
         }
     }
 
