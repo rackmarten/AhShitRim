@@ -14,7 +14,8 @@
     { "label": "Thane of Whiterun", "cmd": "asr.crew", "recruit": 0, "thanes": 1 },
     { "cmd": "wait", "seconds": 2 },
     { "label": "Whiterun is green, no zone held", "cmd": "asr.turf",
-      "expect": ["cities == 3", "squares == 3", "gaps == 0", "zones == 0", "attack.hoursToNext < 0", "help contains Grove Street runs Whiterun."] },
+      "expect": ["cities == 3", "squares == 3", "gaps == 0", "zones == 0", "attack.hoursToNext < 0"] },
+    { "label": "and the help box says so, once what it shows has had its time", "cmd": "wait", "until": "help contains Grove Street runs Whiterun.", "for": "asr.turf", "timeout": 10 },
 
     { "label": "Embershard Mine: half isn't enough", "cmd": "asr.turf", "location": "0x000B712C", "take": true, "expect": ["zones == 1", "squares == 4", "gaps == 0"] },
     { "label": "Bleak Falls Barrow: the gap by Riverwood fills", "cmd": "asr.turf", "location": "0x00018EE9", "take": true,
