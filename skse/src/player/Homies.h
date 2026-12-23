@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -49,6 +50,11 @@ namespace AhShitRim::Homies
     // Whether a_actor is one of the homies; the actor of crew slot a_slot (ShotEvent.shooter less one), or null.
     bool        IsHomie(const RE::TESObjectREFR* a_ref);
     RE::Actor*  ActorOf(std::uint32_t a_slot);
+
+    // The holds the player is Thane of (Crew::ThaneMask), read every 10 s, whoever has the player and with the crew
+    // on or off. Nothing until the first read after a load (ForgetThanes).
+    std::optional<std::uint16_t> Thanes();
+    void                         ForgetThanes();
 
     // How much of the damage CJ's shot would do a homie's does ([Crew] DamageFactor), on top of the difficulty's.
     float DamageFactor();

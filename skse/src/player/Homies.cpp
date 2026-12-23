@@ -19,6 +19,7 @@
 #include <format>
 #include <mutex>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 namespace AhShitRim::Homies
@@ -36,6 +37,7 @@ namespace AhShitRim::Homies
         constexpr float      kLookEvery = 0.25f;         // seconds between the followers' looks for a target
         constexpr float      kScanEvery = 1.0f;          // seconds between looks for spots
         constexpr float      kThanesEvery = 10.0f;       // seconds between reads of the Thane titles
+        constexpr float      kThanesSettle = 1.0f;       // seconds after a load before the first read
         constexpr float      kOffsetEvery = 5.0f;        // seconds between telling a follower his place again ([Crew] FollowPackage=0)
         constexpr RE::FormID kFollowPackage = 0x0005C84B;  // Skyrim.esm's PlayerFollowerPackage: Lydia's, the player 256 to 384 units off
         constexpr float      kFollowEvery = 1.0f;        // seconds between checks that a follower still runs it
@@ -149,6 +151,7 @@ namespace AhShitRim::Homies
             int                      forcedThanes = -1;
             std::uint16_t            thanes = 0;
             bool                     thanesLogged = false;
+            bool                     thanesKnown = false;  // read since the load
             float                    thanesIn = 0.0f, scanIn = 0.0f, lookIn = 0.0f;
             std::vector<Spot>        spots;
             std::vector<Homie>       homies;
@@ -283,6 +286,7 @@ namespace AhShitRim::Homies
                 state.thanesLogged = true;
             }
             state.thanes = mask;
+            state.thanesKnown = read || state.forcedThanes >= 0;
         }
 
         int Titles() { return Crew::Titles(state.thanes); }
@@ -1238,10 +1242,6 @@ namespace AhShitRim::Homies
         const bool settled = a_player->Is3DLoaded() && cell && cell->IsAttached() && !state.lookForLeftovers;
         const float viewHeading = a_pose ? a_pose->viewHeading : a_player->GetAngleZ();
 
-        if ((state.thanesIn -= a_delta) <= 0.0f) {
-            state.thanesIn = kThanesEvery;
-            ReadThanes();
-        }
         if (state.remakePending && settled) {
             state.reanchorWait -= a_delta;
             if (state.reanchorWait <= 0.0f) {
@@ -1431,6 +1431,11 @@ namespace AhShitRim::Homies
 
     void Sweep(float a_delta)
     {
+        // The titles, whoever has the player and with the crew off too: the turf's cities go by them.
+        if ((state.thanesIn -= a_delta) <= 0.0f) {
+            state.thanesIn = kThanesEvery;
+            ReadThanes();
+        }
         for (auto& marker : state.markers) {
             if (auto ref = marker.get()) {
                 ref->SetDelete(true);
@@ -1534,6 +1539,14 @@ namespace AhShitRim::Homies
         return nullptr;
     }
 
+    std::optional<std::uint16_t> Thanes() { return state.thanesKnown ? std::optional(state.thanes) : std::nullopt; }
+
+    void ForgetThanes()
+    {
+        state.thanesKnown = false;
+        state.thanesIn = kThanesSettle;
+    }
+
     float DamageFactor() { return state.damageFactor; }
 
     int DebugSlotOf(RE::FormID a_id) { return state.slots.Find(a_id); }
@@ -1559,7 +1572,7 @@ namespace AhShitRim::Homies
     void DebugThanes(int a_count)
     {
         state.forcedThanes = a_count;
-        state.thanesIn = 0.0f;
+        ReadThanes();
     }
 
     int DebugRecruit(RE::PlayerCharacter* a_player, int a_count)
@@ -1920,6 +1933,7 @@ namespace AhShitRim::Homies
             std::scoped_lock guard(g_attachedLock);
             g_attached.clear();  // the old game's: the loaded game's own come after this
         }
+        ForgetThanes();
         state.homies.clear();
         state.spots.clear();
         state.slots.Clear();

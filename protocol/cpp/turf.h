@@ -1,7 +1,7 @@
 // Grove Street's turf, the game-free half: Skyrim cut into zones, which places take one, taking it by clearing
 // a place, who held the place before, and the co-save record. Header-only and free of game types, so the protocol
 // tests cover it. Skyrim's half is skse/src/player/Turf.cpp (the places, the clears, the homies standing at them, the
-// cleared places kept cleared), the radar draws the held zones (radar.h's AreaOnRadar,
+// cleared places kept cleared), the radar draws the green ones (PaintedZones, radar.h's AreaOnRadar,
 // skse/src/hud/SaHud.cpp).
 //
 // Counter-attacks are here too (the clock, who is hit, the waves, the deadline and what losing a zone is); Turf.cpp
@@ -20,6 +20,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -377,14 +378,132 @@ namespace AhShitRim::Turf
         return true;
     }
 
+    // ---- What's painted ----
+
+    // Tamriel's zones that are mostly land inside the border Skyrim lets the player walk to (BorderRegionSkyrim), by row,
+    // west to east, both ends in. Those with nothing to take in them are the gaps PaintedZones fills.
+    struct LandRow
+    {
+        std::int32_t y, from, to;
+    };
+    inline constexpr std::array<LandRow, 13> kLand = { {
+        { 5, -4, -3 },
+        { 4, -7, -3 }, { 4, -1, 4 },
+        { 3, -7, 5 },
+        { 2, -7, 6 },
+        { 1, -8, 6 },
+        { 0, -8, 6 },
+        { -1, -8, 7 },
+        { -2, -6, 7 },
+        { -3, -3, 7 },
+        { -4, -3, 7 },
+        { -5, -1, 0 }, { -5, 3, 8 },
+    } };
+
+    // The zones each hold's capital stands in, by the hold's index in Crew::kThaneHolds: where a walled city's doors are,
+    // and its stables, or an open town's map marker.
+    struct CityZone
+    {
+        int  hold;
+        Zone zone;
+    };
+    inline constexpr std::array<CityZone, 14> kCityZones = { {
+        { 0, { 0, -1 } }, { 0, { 1, -1 } }, { 0, { 1, 0 } },  // Whiterun
+        { 1, { 5, 1 } },                                      // Windhelm
+        { 2, { 7, -4 } }, { 2, { 7, -5 } },                   // Riften
+        { 3, { -8, 0 } }, { 3, { -7, 0 } },                   // Markarth
+        { 4, { -3, 4 } }, { 4, { -4, 3 } },                   // Solitude
+        { 5, { -2, 2 } },                                     // Morthal
+        { 6, { 1, 4 } },                                      // Dawnstar
+        { 7, { 4, 4 } },                                      // Winterhold
+        { 8, { -2, -4 } },                                    // Falkreath
+    } };
+    inline constexpr std::array<std::string_view, 9> kCityNames = { "Whiterun", "Windhelm", "Riften", "Markarth", "Solitude", "Morthal", "Dawnstar", "Winterhold", "Falkreath" };
+
+    // Whether a_zone is a capital's of a hold in a_thanes (Crew::ThaneMask). A place cleared in such a zone is held like any
+    // other, homies and all, but the city is safe: nobody attacks it, and it's no zone for the clock or the waves.
+    inline bool IsCity(Zone a_zone, std::uint16_t a_thanes)
+    {
+        return std::any_of(kCityZones.begin(), kCityZones.end(), [&](const CityZone& a_city) { return ((a_thanes >> a_city.hold) & 1) && a_city.zone == a_zone; });
+    }
+
+    // How many held zones the old owners can come back for.
+    inline int Contested(const Record& a_record, std::uint16_t a_thanes)
+    {
+        return static_cast<int>(std::count_if(a_record.zones.begin(), a_record.zones.end(), [&](const Held& a_held) { return !IsCity(a_held.zone, a_thanes); }));
+    }
+
+    enum class Paint : std::uint8_t
+    {
+        Held,  // taken by a clear, and lost to a counter-attack
+        City,  // the capital of a hold the player is Thane of: never attacked, no zone for the clock
+        Gap,   // nothing to take in it, but most of what's around it is Grove Street's
+    };
+
+    struct Painted
+    {
+        Zone  zone;
+        Paint why = Paint::Held;
+    };
+
+    // The zones to paint green, each once: the capitals of a_thanes, the other held ones, then the gaps: land
+    // with nothing to take in it goes green while Grove Street has more than half of the zones touching it that can be
+    // taken (a_takeable) or are a city's. Worked out afresh from what's held, so a gap goes with its neighbours.
+    inline std::vector<Painted> PaintedZones(const Record& a_record, std::span<const Zone> a_takeable, std::uint16_t a_thanes)
+    {
+        std::vector<Painted> out;
+        const auto painted = [&](Zone a_zone) { return std::any_of(out.begin(), out.end(), [&](const Painted& a_other) { return a_other.zone == a_zone; }); };
+        for (const auto& city : kCityZones) {
+            if ((a_thanes >> city.hold) & 1) {
+                out.push_back({ city.zone, Paint::City });
+            }
+        }
+        for (const auto& held : a_record.zones) {
+            if (!painted(held.zone)) {
+                out.push_back({ held.zone, Paint::Held });
+            }
+        }
+        if (a_takeable.empty()) {
+            return out;  // the places aren't read yet: everything would look like a gap
+        }
+        const auto ours = [&](Zone a_zone) {
+            return std::find(a_takeable.begin(), a_takeable.end(), a_zone) != a_takeable.end() ||
+                   std::any_of(kCityZones.begin(), kCityZones.end(), [&](const CityZone& a_city) { return a_city.zone == a_zone; });
+        };
+        std::vector<Painted> gaps;
+        for (const auto& row : kLand) {
+            for (auto x = row.from; x <= row.to; ++x) {
+                const Zone zone{ x, row.y };
+                if (ours(zone) || painted(zone)) {
+                    continue;
+                }
+                int around = 0, green = 0;
+                for (int dy = -1; dy <= 1; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        const Zone next{ zone.x + dx, zone.y + dy };
+                        if (!(next == zone) && ours(next)) {
+                            around++;
+                            green += painted(next) ? 1 : 0;
+                        }
+                    }
+                }
+                if (2 * green > around) {
+                    gaps.push_back({ zone, Paint::Gap });
+                }
+            }
+        }
+        out.insert(out.end(), gaps.begin(), gaps.end());
+        return out;
+    }
+
     // ---- The clock ----
 
-    // The zone to hit, a_roll (0 to 1) picking among the held ones but the one attacked last.
-    inline std::optional<Zone> PickZone(const Record& a_record, float a_roll)
+    // The zone to hit, a_roll (0 to 1) picking among the held ones but the one attacked last and a Thane's cities.
+    inline std::optional<Zone> PickZone(const Record& a_record, float a_roll, std::uint16_t a_thanes = 0)
     {
         std::vector<Zone> from;
         for (const auto& held : a_record.zones) {
-            if (!a_record.clock.hasLast || !(held.zone == a_record.clock.last)) {
+            if ((!a_record.clock.hasLast || !(held.zone == a_record.clock.last)) && !IsCity(held.zone, a_thanes)) {
                 from.push_back(held.zone);
             }
         }
@@ -416,14 +535,15 @@ namespace AhShitRim::Turf
 
     // a_days of game time passed while CJ had the player. a_debugWait, when over 0, is the wait in game days instead of
     // the curve's ([Debug] TurfAttackHours). Under kAttackFromZones nothing is waited for: a clock that was running
-    // starts again when the third zone is held.
-    inline Outcome Tick(Record& a_record, float a_days, Rolls a_rolls, float a_debugWait = 0.0f)
+    // starts again when the third zone is held. a_thanes: the holds whose cities are safe; an attack on a zone that
+    // becomes one is off.
+    inline Outcome Tick(Record& a_record, float a_days, Rolls a_rolls, float a_debugWait = 0.0f, std::uint16_t a_thanes = 0)
     {
         auto& clock = a_record.clock;
-        const int zones = static_cast<int>(a_record.zones.size());
+        const int zones = Contested(a_record, a_thanes);
         if (clock.attack.on) {
-            if (!HeldAt(a_record, clock.attack.zone)) {
-                clock.attack = {};  // the zone went some other way
+            if (!HeldAt(a_record, clock.attack.zone) || IsCity(clock.attack.zone, a_thanes)) {
+                clock.attack = {};  // the zone went some other way, or the city's Thane has it now
                 return {};
             }
             clock.attack.left -= a_days;
@@ -448,7 +568,7 @@ namespace AhShitRim::Turf
             return {};
         }
         clock.wait = -1.0f;
-        const auto zone = PickZone(a_record, a_rolls.pick);
+        const auto zone = PickZone(a_record, a_rolls.pick, a_thanes);
         if (!zone) {
             return {};
         }

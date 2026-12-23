@@ -46,7 +46,8 @@ namespace AhShitRim::Turf
     // How many of the attackers are standing (the quick save waits for them as it does for the wanted level's force).
     int Attackers();
 
-    // The held zones' squares in Tamriel units, for the radar and the map. Square::attacked is set on the zone a
+    // The green squares in Tamriel units, for the radar and the map (PaintedZones): the held zones, the capitals of the
+    // holds the player is Thane of, and the gaps most of whose neighbours are green. Square::attacked is set on the zone a
     // counter-attack is on (it blinks). Any thread.
     std::vector<Square> Squares();
 
@@ -73,6 +74,7 @@ namespace AhShitRim::Turf
         std::vector<std::uint32_t> bases;  // whose it was, if held
     };
     int                     DebugPlaceCount();
+    int                     DebugPainted(Paint a_why);  // how many squares are green for that reason
     std::vector<DebugPlace> DebugHeld();
     bool                    DebugFind(std::uint32_t a_location, DebugPlace& a_out);
     // Takes a_location as if CJ had cleared it; what it did (Taken), or false for a place that isn't takeable.

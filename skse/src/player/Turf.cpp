@@ -2,6 +2,7 @@
 
 #include "Ini.h"
 #include "hud/SaHud.h"
+#include "player/Homies.h"
 #include "player/Spawner.h"
 #include "wanted.h"
 
@@ -97,6 +98,9 @@ namespace AhShitRim::Turf
             std::unordered_map<std::uint32_t, Known> places;  // by location form id
             bool                                     scanned = false;
             Record                                   record;
+            std::vector<Zone>                        takeable;  // the zones with a place to take in them
+            std::optional<std::uint16_t>             thanes;    // the holds whose capitals are painted; nothing until they're read
+            std::uint16_t                            unsaid = 0;  // of them, the ones the player hasn't been told of
             Clears                                   clears;
             std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> dead;  // whose each place is, as CJ clears it
             std::vector<RE::BGSEncounterZone*>       flagged;  // the encounter zones we gave NeverResets
@@ -118,6 +122,9 @@ namespace AhShitRim::Turf
             float                debugWait = 0.0f;  // [Debug] TurfAttackHours in game days; 0 for the curve
             std::mt19937         rng{ std::random_device{}() };
         } state;
+
+        // The holds whose capitals are Grove Street's (Crew::ThaneMask).
+        std::uint16_t Cities() { return state.thanes.value_or(0); }
 
         float Roll() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(state.rng); }
 
@@ -168,9 +175,9 @@ namespace AhShitRim::Turf
         {
             std::vector<Square> squares;
             const auto&         attack = state.record.clock.attack;
-            for (const auto& held : state.record.zones) {
-                auto square = SquareOf(held.zone);
-                square.attacked = attack.on && attack.zone == held.zone;
+            for (const auto& painted : PaintedZones(state.record, state.takeable, Cities())) {
+                auto square = SquareOf(painted.zone);
+                square.attacked = painted.why == Paint::Held && attack.on && attack.zone == painted.zone;
                 squares.push_back(square);
             }
             std::optional<UnderAttack> attacked;
@@ -249,12 +256,13 @@ namespace AhShitRim::Turf
                     }
                 }
             }
-            std::vector<std::pair<int, int>> zones;
+            auto& zones = state.takeable;
+            zones.clear();
             for (const auto& [id, known] : state.places) {
-                zones.emplace_back(known.zone.x, known.zone.y);
+                if (std::find(zones.begin(), zones.end(), known.zone) == zones.end()) {
+                    zones.push_back(known.zone);
+                }
             }
-            std::sort(zones.begin(), zones.end());
-            zones.erase(std::unique(zones.begin(), zones.end()), zones.end());
             state.scanned = !state.places.empty();
             SKSE::log::info("turf: {} places to take in {} zones ({} clearable ones without a map marker left out)", state.places.size(), zones.size(), noMarker);
             if (state.scanned) {
@@ -547,6 +555,32 @@ namespace AhShitRim::Turf
 
         void Say(std::string a_text) { SaHud::ShowHelp(std::move(a_text), 8.0f); }
 
+        // The capitals of the holds the player is Thane of are Grove Street's. A title that comes while the game runs is
+        // said, once CJ has the player; the ones a save came with aren't.
+        void LookAtCities(bool a_cjHasPlayer)
+        {
+            if (const auto now = Homies::Thanes(); now && now != state.thanes) {
+                if (state.thanes) {
+                    state.unsaid |= static_cast<std::uint16_t>(*now & ~*state.thanes);
+                }
+                state.thanes = now;
+                state.unsaid &= *now;
+                Refresh();
+            }
+            if (!state.unsaid || !a_cjHasPlayer) {
+                return;
+            }
+            std::string cities;
+            for (std::size_t hold = 0; hold < kCityNames.size(); ++hold) {
+                if ((state.unsaid >> hold) & 1) {
+                    cities += std::format("{}{}", cities.empty() ? "" : ", ", kCityNames[hold]);
+                }
+            }
+            state.unsaid = 0;
+            Say(std::format("Grove Street runs {}.", cities));
+            SKSE::log::info("turf: Thane now, Grove Street's: {}", cities);
+        }
+
         void StartedAttack(const Known& a_place)
         {
             state.fight = {};
@@ -639,7 +673,7 @@ namespace AhShitRim::Turf
             }
             fight.retry -= a_delta;
             fight.cool -= a_delta;
-            const int total = Waves(static_cast<int>(state.record.zones.size()));
+            const int total = Waves(Contested(state.record, Cities()));
             const int standing = Alive() + fight.toBring;
             switch (NextWave(fight.launched, total, standing)) {
             case Next::Hold:
@@ -707,7 +741,7 @@ namespace AhShitRim::Turf
                 return;
             }
             const auto before = state.record.clock.attack;
-            const auto outcome = Tick(state.record, days, { Roll(), Roll() }, state.debugWait);
+            const auto outcome = Tick(state.record, days, { Roll(), Roll() }, state.debugWait, Cities());
             if (outcome.step == Step::Started) {
                 if (const auto* place = AttackKnown()) {
                     StartedAttack(*place);
@@ -722,7 +756,7 @@ namespace AhShitRim::Turf
                     LoseZone(*held);
                 }
             } else if (before.on && !state.record.clock.attack.on) {
-                EndFight("the zone is gone");  // let go some other way (the kit)
+                EndFight("the zone is gone, or a Thane's city now");
                 Refresh();
             }
             if (state.record.clock.attack.on && player) {
@@ -862,6 +896,7 @@ namespace AhShitRim::Turf
         }
         state.sinceLook = 0.0f;
         Look(a_cjHasPlayer);
+        LookAtCities(a_cjHasPlayer);
     }
 
     void OnGameLoad()
@@ -873,6 +908,9 @@ namespace AhShitRim::Turf
         state.fight = {};  // the actors are the load's now: nothing is done to them
         state.leaving.clear();
         state.clockSeen = false;
+        state.thanes.reset();
+        state.unsaid = 0;
+        Homies::ForgetThanes();  // the loaded game's are read afresh
         Spawner::Reset();
         std::scoped_lock guard(state.deathsLock);
         state.deaths.clear();
@@ -910,6 +948,12 @@ namespace AhShitRim::Turf
         return state.attacked;
     }
 
+    int DebugPainted(Paint a_why)
+    {
+        const auto painted = PaintedZones(state.record, state.takeable, Cities());
+        return static_cast<int>(std::count_if(painted.begin(), painted.end(), [&](const Painted& a_painted) { return a_painted.why == a_why; }));
+    }
+
     int DebugPlaceCount() { return static_cast<int>(state.places.size()); }
 
     DebugAttack DebugAttackNow()
@@ -922,7 +966,7 @@ namespace AhShitRim::Turf
         out.on = clock.attack.on;
         out.zone = clock.attack.zone;
         out.hoursLeft = clock.attack.on ? Hours(clock.attack.left) : 0.0f;
-        out.waves = Waves(static_cast<int>(state.record.zones.size()));
+        out.waves = Waves(Contested(state.record, Cities()));
         if (const auto* place = AttackKnown()) {
             out.location = place->location->GetFormID();
             out.name = place->name;
@@ -995,8 +1039,11 @@ namespace AhShitRim::Turf
         LetGoAll();
         state.record = {};
         state.lately.clear();
+        Homies::DebugThanes(0);
+        state.thanes = std::uint16_t{ 0 };
+        state.unsaid = 0;
         Refresh();
-        SKSE::log::info("turf: every zone let go (the test kit)");
+        SKSE::log::info("turf: every zone and title let go (the test kit)");
     }
 
     void Save(SKSE::SerializationInterface* a_intfc)
@@ -1059,6 +1106,8 @@ namespace AhShitRim::Turf
         state.lately.clear();
         state.clears.Forget();
         state.applyDue = true;
+        state.thanes.reset();
+        state.unsaid = 0;
         Refresh();
     }
 }

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -198,6 +199,104 @@ TEST_CASE("turf: regrouping puts zones that fall together in one, and forgets a 
 
     Turf::Record empty;
     CHECK_FALSE(Turf::Regroup(empty, [](std::uint32_t) { return std::optional<Turf::Zone>{}; }));
+}
+
+namespace
+{
+    int Count(const std::vector<Turf::Painted>& a_painted, Turf::Paint a_why)
+    {
+        return static_cast<int>(std::count_if(a_painted.begin(), a_painted.end(), [&](const Turf::Painted& a_zone) { return a_zone.why == a_why; }));
+    }
+    bool Has(const std::vector<Turf::Painted>& a_painted, Turf::Zone a_zone)
+    {
+        return std::any_of(a_painted.begin(), a_painted.end(), [&](const Turf::Painted& a_other) { return a_other.zone == a_zone; });
+    }
+}
+
+TEST_CASE("turf: a Thane's capital is painted, and once if a zone in it is held")
+{
+    const std::vector<Turf::Zone> takeable{ { 1, -1 }, { 0, -3 } };
+    Turf::Record                  record;
+    CHECK(Turf::PaintedZones(record, takeable, 0).empty());
+    auto painted = Turf::PaintedZones(record, takeable, 1);  // Whiterun
+    CHECK(Count(painted, Turf::Paint::City) == 3);
+    CHECK(Has(painted, { 0, -1 }));
+    CHECK(Has(painted, { 1, -1 }));
+    CHECK(Has(painted, { 1, 0 }));
+
+    Turf::Take(record, { 1, -1 }, { kBleakFalls, {} }, 1.0f);
+    painted = Turf::PaintedZones(record, takeable, 1);
+    CHECK(Count(painted, Turf::Paint::Held) == 0);  // the city has it
+    CHECK(Count(painted, Turf::Paint::City) == 3);
+    CHECK(Turf::Contested(record, 1) == 0);
+    CHECK(Turf::Contested(record, 0) == 1);
+    CHECK(Turf::Contested(record, 2) == 1);  // Eastmarch's Thane has no say in Whiterun
+
+    // Every hold has a city, on land, and a name.
+    for (int hold = 0; hold < 9; ++hold) {
+        CHECK(std::any_of(Turf::kCityZones.begin(), Turf::kCityZones.end(), [&](const Turf::CityZone& a_city) { return a_city.hold == hold; }));
+        CHECK_FALSE(Turf::kCityNames[static_cast<std::size_t>(hold)].empty());
+    }
+    for (const auto& city : Turf::kCityZones) {
+        CHECK(std::any_of(Turf::kLand.begin(), Turf::kLand.end(),
+            [&](const Turf::LandRow& a_row) { return a_row.y == city.zone.y && a_row.from <= city.zone.x && city.zone.x <= a_row.to; }));
+    }
+}
+
+TEST_CASE("turf: nobody attacks a Thane's city, and it doesn't count for the clock")
+{
+    Turf::Record record;
+    Turf::Take(record, { 1, -1 }, { 1, {} }, 1.0f);  // White River Watch, in Whiterun's zones
+    Turf::Take(record, { 0, -3 }, { 2, {} }, 1.0f);
+    Turf::Take(record, { 0, 0 }, { 3, {} }, 1.0f);
+    Turf::Tick(record, 0.0f, {}, 0.0f, 1);
+    CHECK(record.clock.wait < 0.0f);  // two zones to come back for: no attack yet
+    Turf::Tick(record, 0.0f, {}, 0.0f, 0);
+    CHECK(record.clock.wait > 0.0f);  // without the title all three count
+
+    Turf::Take(record, { 2, 2 }, { 4, {} }, 1.0f);
+    for (float roll = 0.0f; roll <= 1.0f; roll += 0.05f) {
+        const auto zone = Turf::PickZone(record, roll, 1);
+        REQUIRE(zone.has_value());
+        CHECK_FALSE(*zone == Turf::Zone{ 1, -1 });
+    }
+
+    // The title comes while the zone is under attack: the attack is off, the zone still held.
+    record.clock.attack = { true, { 1, -1 }, 0.25f };
+    CHECK(Turf::Tick(record, 0.5f, {}, 0.0f, 1).step == Turf::Step::None);
+    CHECK_FALSE(record.clock.attack.on);
+    CHECK(Turf::HeldAt(record, { 1, -1 }) != nullptr);
+}
+
+TEST_CASE("turf: a gap fills once more than half of what can be taken around it is Grove Street's")
+{
+    // Round the gap at 1,-2, by Riverwood: Embershard, Bleak Falls Barrow, Orphan Rock and the caves to the east, with
+    // Whiterun's two southern zones.
+    const std::vector<Turf::Zone> takeable{ { 0, -3 }, { 0, -2 }, { 1, -3 }, { 1, -1 }, { 2, -1 }, { 5, -3 } };
+    const Turf::Zone              gap{ 1, -2 };
+    Turf::Record                  record;
+    Turf::Take(record, { 0, -3 }, { 1, {} }, 1.0f);
+    CHECK_FALSE(Has(Turf::PaintedZones(record, takeable, 1), gap));  // with Whiterun 3 of 6: half isn't enough
+    Turf::Take(record, { 0, -2 }, { 2, {} }, 1.0f);
+    CHECK(Has(Turf::PaintedZones(record, takeable, 1), gap));
+    CHECK_FALSE(Has(Turf::PaintedZones(record, takeable, 0), gap));  // 2 of 6 without the city
+    CHECK(record.zones.size() == 2);  // a gap is never held
+
+    // Lose one and it goes; the places not read yet, nothing fills.
+    Turf::Lose(record, { 0, -2 });
+    CHECK_FALSE(Has(Turf::PaintedZones(record, takeable, 1), gap));
+    Turf::Take(record, { 0, -2 }, { 2, {} }, 2.0f);
+    CHECK(Count(Turf::PaintedZones(record, {}, 1), Turf::Paint::Gap) == 0);
+
+    // A zone that can be taken never fills itself, a gap never helps fill another, and the sea stays the sea.
+    const auto painted = Turf::PaintedZones(record, takeable, 1);
+    CHECK_FALSE(Has(painted, { 1, -3 }));
+    CHECK_FALSE(Has(painted, { 2, -1 }));
+    Turf::Record                  north;
+    const std::vector<Turf::Zone> coast{ { -2, 5 } };
+    Turf::Take(north, { -2, 5 }, { 3, {} }, 1.0f);
+    CHECK_FALSE(Has(Turf::PaintedZones(north, coast, 0), { -2, 4 }));
+    CHECK_FALSE(Has(Turf::PaintedZones(north, coast, 0), { -2, 6 }));
 }
 
 TEST_CASE("turf: the co-save record round trips and refuses a damaged one")

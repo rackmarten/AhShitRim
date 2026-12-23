@@ -3636,11 +3636,12 @@ namespace AhShitRim::TestKit
             // Grove Street's turf (player/Turf.h): what it holds, one place in detail, taking a place or letting it all go.
             // scenarios/turf.json drives it.
             SkseTestKit::AddCommand("asr.turf", "[location] [take=<bool>] [attack=<bool>] [clear=<bool>] [days=<n>] [hours=<n>] [fresh=<bool>]",
-                "Grove Street's turf: how many places there are to take, the zones and places held, and the help box's text. With a "
+                "Grove Street's turf: how many places there are to take, the zones and places held, the green squares (squares: the zones held, and of the rest the "
+                "cities by a Thane title and the gaps filled), and the help box's text. With a "
                 "location (its name, a form id, or here: the player's) that place too: its zone, map marker, cleared, held, NeverResets "
                 "on all its encounter zones, whose it was, and the living and dead actors in the player's cell. take=true takes it as if CJ "
                 "had cleared it, attack=true starts a counter-attack on its zone (it has to be held) as the clock would, clear=true lets every zone "
-                "go first, days= and hours= move Skyrim's clock that long on (the attack clock runs on it while CJ has the player), fresh=true has "
+                "go first, and every Thane title (asr.crew thanes=-1 has the game's own back), days= and hours= move Skyrim's clock that long on (the attack clock runs on it while CJ has the player), fresh=true has "
                 "the crew's spots fill in view for 3 s (as after a handover). With homies, the crew's homies made (standing and following), and "
                 "attack: the counter-attack on now (its place, zone, game hours left, whether CJ is near enough for the waves, how many of "
                 "how many came and how many of them stand), the hours to the next one and the zone attacked last",
@@ -3741,6 +3742,8 @@ namespace AhShitRim::TestKit
                     out["zones"] = static_cast<int>(zones.size());
                     out["held"] = std::move(held);
                     out["squares"] = static_cast<int>(Turf::Squares().size());
+                    out["cities"] = Turf::DebugPainted(Turf::Paint::City);
+                    out["gaps"] = Turf::DebugPainted(Turf::Paint::Gap);
                     const auto squares = Turf::Squares();
                     out["attackedSquares"] = static_cast<int>(std::ranges::count_if(squares, [](const Turf::Square& a_square) { return a_square.attacked; }));
                     const auto attack = Turf::DebugAttackNow();
