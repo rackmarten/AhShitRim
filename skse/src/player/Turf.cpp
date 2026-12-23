@@ -184,6 +184,20 @@ namespace AhShitRim::Turf
 
         // ---- The places ----
 
+        // The record's places in the zones they stand in, once both are read (Turf::Regroup).
+        void Settle()
+        {
+            const auto before = state.record.zones.size();
+            const bool moved = Regroup(state.record, [](std::uint32_t a_location) -> std::optional<Zone> {
+                const auto* known = KnownOf(a_location);
+                return known ? std::optional(known->zone) : std::nullopt;
+            });
+            if (moved) {
+                SKSE::log::info("turf: the save's {} zone(s) were cut another way, now {}", before, state.record.zones.size());
+                Refresh();
+            }
+        }
+
         void Scan()
         {
             auto* data = RE::TESDataHandler::GetSingleton();
@@ -243,6 +257,9 @@ namespace AhShitRim::Turf
             zones.erase(std::unique(zones.begin(), zones.end()), zones.end());
             state.scanned = !state.places.empty();
             SKSE::log::info("turf: {} places to take in {} zones ({} clearable ones without a map marker left out)", state.places.size(), zones.size(), noMarker);
+            if (state.scanned) {
+                Settle();  // the save loads first
+            }
         }
 
         const Known* KnownOf(std::uint32_t a_location)
@@ -1024,6 +1041,7 @@ namespace AhShitRim::Turf
         state.record = std::move(record);
         state.applyDue = true;
         if (state.scanned) {
+            Settle();
             KeepAll();  // now, before the loaded cells get a chance to reset; Update does it again for a first load
         }
         Refresh();

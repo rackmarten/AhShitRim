@@ -49,7 +49,7 @@
     { "cmd": "wait", "seconds": 4 },
     { "label": "Turf defended: the attack is over, the zone is still ours, nobody stands", "cmd": "asr.turf",
       "expect": ["help contains Turf defended.", "attack.on == false", "attackedSquares == 0", "attack.blip missing", "attack.alive == 0", "zones == 3",
-                 "attack.hoursToNext >= 12", "attack.last.0 == 0", "attack.last.1 == -2"] },
+                 "attack.hoursToNext >= 12", "attack.last.0 == 0", "attack.last.1 == -3"] },
 
     { "label": "a second attack, on Lost Valley Redoubt's zone, far from CJ", "cmd": "asr.turf", "location": "Lost Valley Redoubt", "attack": true,
       "expect": ["attack.on == true", "attack.name == Lost Valley Redoubt", "attack.fighting == false", "attackedSquares == 1", "attack.hoursLeft >= 11.9"] },

@@ -10,7 +10,7 @@
 // Grove Street's turf (docs/DESIGN.md, Grove Street crew, Turf; the rules in protocol/cpp/turf.h). Skyrim's
 // clearable places in Tamriel (BGSLocation with LocTypeClearable and a map marker in Tamriel, never a dragon lair or a
 // civil war fort) are found once a game has loaded. Once a second the player's location and the ones it is inside are
-// looked at: a place whose cleared flag comes on while CJ has the player takes its 12 x 12 cell zone for Grove Street
+// looked at: a place whose cleared flag comes on while CJ has the player takes its 6 x 6 cell zone for Grove Street
 // (a help box, "Grove Street took <place>."), or, in a zone already held, adds one more spot of homies. Whoever died in
 // the place while CJ had the player is kept as whose it was (their leveled lists), for counter-attacks. A held place
 // never resets: its encounter zones get NeverResets, set again after every load since Skyrim doesn't save the flag.

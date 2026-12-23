@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 #include "../../cpp/radar.h"
@@ -17,23 +18,23 @@ namespace
     constexpr std::uint32_t kDraugrCrypt = 0x000130E2;
 }
 
-TEST_CASE("turf: a zone is 12 by 12 exterior cells counted from cell 0,0")
+TEST_CASE("turf: a zone is 6 by 6 exterior cells counted from cell 0,0")
 {
-    CHECK(Turf::kZoneUnits == 49152.0f);
+    CHECK(Turf::kZoneUnits == 24576.0f);
     CHECK(Turf::ZoneOf(0.0f, 0.0f) == Turf::Zone{ 0, 0 });
-    CHECK(Turf::ZoneOf(49151.0f, 49151.0f) == Turf::Zone{ 0, 0 });  // cell 11,11 is still zone 0,0
-    CHECK(Turf::ZoneOf(49152.0f, 0.0f) == Turf::Zone{ 1, 0 });
+    CHECK(Turf::ZoneOf(24575.0f, 24575.0f) == Turf::Zone{ 0, 0 });  // cell 5,5 is still zone 0,0
+    CHECK(Turf::ZoneOf(24576.0f, 0.0f) == Turf::Zone{ 1, 0 });
     CHECK(Turf::ZoneOf(-1.0f, -1.0f) == Turf::Zone{ -1, -1 });  // west and south of 0,0 count down, not toward 0
-    CHECK(Turf::ZoneOf(-49152.0f, 0.0f) == Turf::Zone{ -1, 0 });
-    CHECK(Turf::ZoneOf(-49153.0f, 0.0f) == Turf::Zone{ -2, 0 });
-    CHECK(Turf::ZoneOf(20000.0f, -80000.0f) == Turf::Zone{ 0, -2 });  // Embershard Mine's marker, by Riverwood
+    CHECK(Turf::ZoneOf(-24576.0f, 0.0f) == Turf::Zone{ -1, 0 });
+    CHECK(Turf::ZoneOf(-24577.0f, 0.0f) == Turf::Zone{ -2, 0 });
+    CHECK(Turf::ZoneOf(8249.0f, -57383.0f) == Turf::Zone{ 0, -3 });  // Embershard Mine's marker, by Riverwood
     CHECK(Turf::ZoneOf(NAN, 0.0f) == Turf::Zone{ 0, 0 });
 
     const auto square = Turf::SquareOf({ -1, 2 });
-    CHECK(square.left == -49152.0f);
+    CHECK(square.left == -24576.0f);
     CHECK(square.right == 0.0f);
-    CHECK(square.bottom == 98304.0f);
-    CHECK(square.top == 147456.0f);
+    CHECK(square.bottom == 49152.0f);
+    CHECK(square.top == 73728.0f);
 }
 
 TEST_CASE("turf: a place is takeable when it's clearable, in Tamriel, and neither a dragon's lair nor a civil war fort")
@@ -123,6 +124,80 @@ TEST_CASE("turf: one clear takes the whole zone, more in it add places, not zone
     CHECK(Turf::HeldPlace(record, kBleakFalls) == &record.zones[1].places[0]);
     CHECK(Turf::HeldPlace(record, 0x00019188) == &record.zones[0].places[1]);
     CHECK(Turf::HeldPlace(record, 0x12345678) == nullptr);
+}
+
+TEST_CASE("turf: a save with bigger zones is regrouped by where its places stand")
+{
+    constexpr std::uint32_t kFar = 0x00019188, kUnknown = 0x0001A2B3, kOther = 0x000192A9;
+    const auto zoneOf = [](std::uint32_t a_location) -> std::optional<Turf::Zone> {
+        switch (a_location) {
+        case kEmbershard:
+            return Turf::Zone{ 0, -3 };
+        case kFar:
+            return Turf::Zone{ 1, -4 };
+        case kOther:
+            return Turf::Zone{ 0, 0 };
+        default:
+            return std::nullopt;
+        }
+    };
+    Turf::Record record;
+    Turf::Take(record, { 0, -2 }, { kEmbershard, { 0x00039CFC } }, 10.5f);
+    Turf::Take(record, { 0, -2 }, { kFar, {} }, 12.0f);
+    Turf::Take(record, { 0, -2 }, { kUnknown, {} }, 13.0f);
+    Turf::Take(record, { 0, 0 }, { kOther, {} }, 14.0f);
+    record.clock.attack = { true, { 0, -2 }, 0.25f };
+    record.clock.hasLast = true;
+    record.clock.last = { 0, -2 };
+
+    REQUIRE(Turf::Regroup(record, zoneOf));
+    REQUIRE(record.zones.size() == 3);
+    const auto* mine = Turf::HeldAt(record, { 0, -3 });
+    REQUIRE(mine != nullptr);
+    CHECK(mine->taker == kEmbershard);
+    CHECK(mine->since == 10.5f);
+    REQUIRE(mine->places.size() == 2);  // the one nobody knows stays with the zone it was in
+    CHECK(mine->places[0].bases == std::vector<std::uint32_t>{ 0x00039CFC });
+    CHECK(mine->places[1].location == kUnknown);
+    const auto* far = Turf::HeldAt(record, { 1, -4 });
+    REQUIRE(far != nullptr);
+    CHECK(far->taker == kFar);
+    CHECK(far->since == 10.5f);
+    CHECK(Turf::HeldAt(record, { 0, 0 }) != nullptr);
+    CHECK(Turf::HeldAt(record, { 0, -2 }) == nullptr);
+    // The attack goes on where the place it's named after is, with its time left.
+    CHECK(record.clock.attack.on);
+    CHECK(record.clock.attack.zone == Turf::Zone{ 0, -3 });
+    CHECK(record.clock.attack.left == 0.25f);
+    CHECK(record.clock.hasLast);
+    CHECK(record.clock.last == Turf::Zone{ 0, -3 });
+
+    // Again nothing moves, not even a zone attacked last that was lost since.
+    record.clock.last = { 5, 5 };
+    CHECK_FALSE(Turf::Regroup(record, zoneOf));
+    CHECK(record.zones.size() == 3);
+    CHECK(record.clock.hasLast);
+    CHECK(record.clock.last == Turf::Zone{ 5, 5 });
+}
+
+TEST_CASE("turf: regrouping puts zones that fall together in one, and forgets a last attack it can't place")
+{
+    Turf::Record record;
+    Turf::Take(record, { 3, 3 }, { kBleakFalls, {} }, 9.0f);
+    Turf::Take(record, { 4, 4 }, { kEmbershard, {} }, 5.0f);
+    record.clock.hasLast = true;
+    record.clock.last = { 7, 7 };
+    REQUIRE(Turf::Regroup(record, [](std::uint32_t) { return std::optional(Turf::Zone{ 1, 1 }); }));
+    REQUIRE(record.zones.size() == 1);
+    CHECK(record.zones[0].zone == Turf::Zone{ 1, 1 });
+    CHECK(record.zones[0].taker == kBleakFalls);
+    CHECK(record.zones[0].since == 5.0f);
+    CHECK(record.zones[0].places.size() == 2);
+    CHECK_FALSE(record.clock.hasLast);
+    CHECK_FALSE(record.clock.attack.on);
+
+    Turf::Record empty;
+    CHECK_FALSE(Turf::Regroup(empty, [](std::uint32_t) { return std::optional<Turf::Zone>{}; }));
 }
 
 TEST_CASE("turf: the co-save record round trips and refuses a damaged one")

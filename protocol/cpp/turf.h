@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -28,10 +29,10 @@ namespace AhShitRim::Turf
 {
     // ---- Zones ----
 
-    // A zone is 12 x 12 of Tamriel's exterior cells (4096 units each, about 700 m a side), counted from cell 0,0:
-    // zone 0,0 holds cells 0..11 both ways. Skyrim has about forty with a place to take in them.
+    // A zone is 6 x 6 of Tamriel's exterior cells (4096 units each, about 350 m a side), counted from cell 0,0:
+    // zone 0,0 holds cells 0..5 both ways. Skyrim has about a hundred with a place to take in them.
     inline constexpr float kCellUnits = 4096.0f;
-    inline constexpr int   kCellsPerZone = 12;
+    inline constexpr int   kCellsPerZone = 6;
     inline constexpr float kZoneUnits = kCellUnits * kCellsPerZone;
 
     struct Zone
@@ -320,6 +321,61 @@ namespace AhShitRim::Turf
         return Taken::Zone;
     }
 
+    // Puts each place of a_record in the zone it stands in now, for a save from before the zones were the size they are
+    // (12 x 12 cells once) or before a mod moved a marker. a_zoneOf gives a location's zone, or nullopt for one the data
+    // doesn't know, which stays with the rest of its zone. A zone that comes apart keeps its date in every piece, an
+    // attack on it goes with the place it's named after, and zones that fall together are one, named after the first of
+    // them. True if anything moved.
+    template <class F>
+    bool Regroup(Record& a_record, F&& a_zoneOf)
+    {
+        std::vector<Held>   zones;
+        std::optional<Zone> attacked, last;
+        bool                moved = false;
+        for (const auto& held : a_record.zones) {
+            std::optional<Zone> home = a_zoneOf(held.taker);
+            for (auto it = held.places.begin(); !home && it != held.places.end(); ++it) {
+                home = a_zoneOf(it->location);
+            }
+            if (!home) {
+                home = held.zone;
+            }
+            if (a_record.clock.attack.on && a_record.clock.attack.zone == held.zone) {
+                attacked = home;
+            }
+            if (a_record.clock.hasLast && a_record.clock.last == held.zone) {
+                last = home;
+            }
+            for (const auto& place : held.places) {
+                const std::optional<Zone> known = a_zoneOf(place.location);
+                const Zone                zone = known ? *known : *home;
+                moved = moved || !(zone == held.zone);
+                auto it = std::find_if(zones.begin(), zones.end(), [&](const Held& a_other) { return a_other.zone == zone; });
+                if (it == zones.end()) {
+                    zones.push_back({ zone, place.location, held.since, {} });
+                    it = std::prev(zones.end());
+                } else if (place.location == held.taker && *home == zone && it->since == held.since) {
+                    it->taker = place.location;  // still named after the clear that took it, wherever that is in the list
+                }
+                it->since = (std::min)(it->since, held.since);
+                it->places.push_back(place);
+            }
+        }
+        if (!moved) {
+            return false;
+        }
+        a_record.zones = std::move(zones);
+        auto& clock = a_record.clock;
+        if (attacked) {
+            clock.attack.zone = *attacked;
+        } else {
+            clock.attack = {};
+        }
+        // One lost since it was attacked has no place to go by, and its old numbers would be another zone's now.
+        clock.hasLast = last.has_value();
+        clock.last = last.value_or(Zone{});
+        return true;
+    }
 
     // ---- The clock ----
 
