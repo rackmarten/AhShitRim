@@ -105,7 +105,7 @@ namespace AhShitRim::TerritoryMap
             out.push_back({ { { { { a_left, a_top } }, { { a_right, a_top } }, { { a_right, a_bottom } }, { { a_left, a_bottom } } } }, a_colour });
         };
         for (const auto& zone : a_zones) {
-            const auto& [left, bottom, right, top] = zone.square;
+            const float left = zone.square.left, bottom = zone.square.bottom, right = zone.square.right, top = zone.square.top;
             if (!(right > left) || !(top > bottom)) {
                 continue;
             }

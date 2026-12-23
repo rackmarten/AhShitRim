@@ -211,7 +211,7 @@ namespace AhShitRim::WorldMap
         {
             std::vector<TerritoryMap::Zone> out;
             for (const auto& square : Turf::Squares()) {
-                out.push_back({ .square = square, .attacked = false });  // counter-attacks: true for the zone under attack, it blinks then
+                out.push_back({ .square = square, .attacked = square.attacked });  // the zone under a counter-attack blinks
             }
             return out;
         }
