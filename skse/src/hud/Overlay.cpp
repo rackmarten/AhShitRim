@@ -49,6 +49,7 @@ namespace AhShitRim::Overlay
         std::atomic<bool>                     screenshotWanted{ false };
         std::atomic<bool>                     screenshotSaved{ false };
         std::atomic<bool>                     hidden{ false };
+        std::atomic<DWORD>                    presenting{ 0 };  // the thread Present runs on
         std::string                           screenshotFolder;  // under the lock
 
         // Present only, and DrawNow, which runs from a menu's drawing on the same thread (the main thread in SE and AE).
@@ -446,6 +447,7 @@ namespace AhShitRim::Overlay
 
         HRESULT STDMETHODCALLTYPE Present(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags)
         {
+            presenting = GetCurrentThreadId();
             if (!hidden) {
                 Draw(a_swapChain);
             }
@@ -499,6 +501,12 @@ namespace AhShitRim::Overlay
     {
         // Not held back by SetHidden: that hides the HUD, and the map's picture is part of the map.
         if (!batch || !primLayout) {
+            return false;
+        }
+        // It shares Present's textures and batches, so another thread (a menu drawn off the main one) must not touch them.
+        if (presenting != GetCurrentThreadId()) {
+            static std::once_flag once;
+            std::call_once(once, [] { spdlog::warn("overlay: asked to draw off the thread that presents, nothing drawn"); });
             return false;
         }
         ComPtr<ID3D11RenderTargetView> bound;

@@ -6,52 +6,33 @@
 #include <string_view>
 #include <vector>
 
-// A spike for the territory map: a picture drawn on Skyrim's world map, under MapMenu's markers and cursor, at world
-// corners through the map's own camera, so it pans and zooms with the map. A hook on MapMenu::PostDisplay draws it
-// before the menu's movie; nothing is hooked until the test kit asks for a picture (asr.map), so a game that never
-// asks runs as before. The worldspace's map camera data (SetCameraData) holds the camera top-down, and the settings
-// overrides (pan speed) tune it; both are put back when the map closes.
+// The territory map (docs/DESIGN.md, Grove Street crew, "The territory map"; the shapes in protocol/cpp/territory_map.h):
+// while CJ has the player, Skyrim's world map shows the radar's flat picture of Skyrim (radar-map.png) with Grove
+// Street's zones on it, looking straight down, under MapMenu's own markers and cursor. Skyrim's map menu does the rest as
+// ever: markers, quest targets, the waypoint, fast travel, zoom, pan, the local map.
+//
+// MapMenu::PostDisplay draws the menu's movie (the markers, the cursor, the bar) over the finished 3D map; the hook draws
+// the picture just before it, through the map's own camera, so it pans and zooms with the markers. The camera looks
+// straight down because Tamriel's map camera data (MNAM) says so while the map is open: Skyrim reads it as the map opens,
+// and it's put back when the map closes and before a load or a new game, which would keep it (form data isn't reloaded).
+// It also sees without perspective, so a marker on a mountain stands on its own place on the flat picture, and the cursor
+// picks the land under it; the camera's own frustum comes back with the rest.
+//
+// Skyrim's own look stays when the Dragonborn has the player, in another worldspace (Solstheim), on the local map and
+// without a radar map picture. Main thread, as MapMenu draws and Present runs there in SE and AE.
 namespace AhShitRim::WorldMap
 {
-    enum class Picture
-    {
-        Off,
-        Quad,   // a flat see-through green quad over the area
-        Radar,  // the radar's map (radar-map.png) over its own bounds
-    };
+    // San Andreas has the player from now on, or Skyrim again. MapMenu is hooked the first time CJ has the player. The look
+    // is settled as the map opens: a map Skyrim opened stays Skyrim's until the next one, and the territory map closes when
+    // the Dragonborn comes back (F10 works in menus too).
+    void OnTakeOver();
+    void OnRelease();
 
-    struct Area
-    {
-        float left = 0, top = 0, right = 0, bottom = 0;  // Skyrim units: left < right, bottom < top
-        float z = 0;                                      // the height it's drawn at
-    };
-
-    // What to draw from now on: a_area is the quad's (the radar's map has its own); a_after draws it after the
-    // menu's own PostDisplay instead of before (over the markers), to tell the two apart. Hooks MapMenu the first time.
-    void SetPicture(Picture a_picture, const Area& a_area = {}, bool a_after = false, int a_grid = 16);
-
-    // A setting (an INI one, "fMapWorldMinPitch:MapMenu", or a game setting) set to a_value until Restore or the map
-    // closes, only while the map is open (so no override outlives it, or reaches SkyrimPrefs.ini through the
-    // settings menu). "name = value" as it is now, or nothing when the map is closed, there's no such setting or the
-    // value doesn't parse for its type (all of it: "1.5x" doesn't).
-    std::optional<std::string> Override(std::string_view a_name, std::string_view a_value);
-    void Restore();
-
-    // The world map's camera data from the worldspace's map data (MNAM): the pitch it looks down at (degrees, 90 is
-    // straight down) and the heights it zooms between. The camera reads them as the map opens, so these are set before
-    // opening it (on the open map's worldspace, or the player's when it's closed) and put back by Restore or the next
-    // close. Unset values stay. The data as it is now ("pitch=.. min=.. max=.."), or nothing without a worldspace.
-    struct CameraData
-    {
-        std::optional<float> pitch, minHeight, maxHeight;
-    };
-    std::optional<std::string> SetCameraData(const CameraData& a_data);
-
-    // The settings whose names have a_match in them (case ignored), as "name = value".
-    std::vector<std::string> Settings(std::string_view a_match);
+    // Before a save loads or a new game starts: the map's camera data put back.
+    void OnGameLoad();
 
     // Where a world point is on the screen through the open map's camera (back buffer pixels); nullopt with the map
-    // closed or the point behind the camera.
+    // closed or the point behind the camera. The test kit's (asr.map), as the rest here.
     struct ScreenPoint
     {
         float x = 0, y = 0, depth = 0;
@@ -68,19 +49,22 @@ namespace AhShitRim::WorldMap
     };
     std::vector<Marker> Markers(std::string_view a_match = {});
 
-    // For asr.map: what the hook saw.
     struct Debug
     {
-        bool        hooked = false, open = false, cameraFound = false, cameraIsWorldRoot = false;
-        int         postDisplays = 0, preDisplays = 0, drawn = 0, shapes = 0;
-        std::uint32_t targetWidth = 0, targetHeight = 0, targetFormat = 0;
-        bool        targetDepth = false;
-        std::uint32_t viewportWidth = 0, viewportHeight = 0;
+        bool        hooked = false, open = false;
+        bool        picture = false;    // the territory map is what the open map's last frame showed
+        int         zones = 0;          // the zones drawn on it
+        int         pictures = 0;       // frames drawn since the map opened
+        bool        localMap = false;   // the local map is up
+        bool        flat = false;       // the camera (the game's own with the map closed) sees without perspective
+        std::string worldSpace;         // the map's, or the player's with the map closed
+        std::string state;              // the map camera's state: World once it's open, Transition on the way
         float       cameraX = 0, cameraY = 0, cameraZ = 0;
-        float       forwardX = 0, forwardY = 0, forwardZ = 0;  // the camera's look direction (its world rotation's first column)
-        float       stateX = 0, stateY = 0, stateZ = 0;        // MapCameraStates::World's currentPosition
-        std::string state;                                     // the camera state's class
-        std::vector<std::string> overrides;
+        float       forwardX = 0, forwardY = 0, forwardZ = 0;
+        float       north = 0;                                // how far the screen's up points north: 1 all the way
+        float       pitch = 0, minHeight = 0, maxHeight = 0;  // Tamriel's map camera data now
+        bool        cameraHeld = false;                       // and it's ours
+        std::uint32_t targetWidth = 0, targetHeight = 0, targetFormat = 0;
     };
     Debug DebugState();
 }
