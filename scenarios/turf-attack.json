@@ -34,7 +34,8 @@
 
     { "label": "an attack on the mine's zone", "cmd": "asr.turf", "location": "0x000B712C", "attack": true,
       "expect": ["attack.on == true", "attack.name == Embershard", "attack.hoursLeft >= 11.9", "attack.hoursLeft <= 12",
-                 "help contains is under attack!", "attackedSquares == 1", "attack.blip == Embershard", "attack.waves == 2", "zones == 3"] },
+                 "attackedSquares == 1", "attack.blip == Embershard", "attack.waves == 2", "zones == 3"] },
+    { "label": "the help box says so, after the zones just taken had their turn", "cmd": "wait", "until": "help contains is under attack!", "for": "asr.turf", "timeout": 15 },
     { "cmd": "wait", "seconds": 4 },
     { "label": "CJ is within 200 m: the first wave is on its way", "cmd": "asr.turf", "expect": ["attack.fighting == true", "attack.launched == 1"] },
     { "cmd": "wait", "seconds": 20 },
