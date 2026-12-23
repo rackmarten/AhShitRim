@@ -173,7 +173,7 @@ namespace AhShitRim::Homies
             unsigned                 fistsFrames = 0;  // the test kit: frames one had his (empty) hands raised for a Skyrim fight
             unsigned                 unwaited = 0;     // followers told to stop waiting (WaitingForPlayer)
             std::vector<std::pair<RE::FormID, float>> animalsFighting;  // animals that fight the crew, and since when (game seconds)
-            std::vector<RE::FormID>  targeted;  // the test kit: everyone a follower has had as his target since asr.crewstats reset
+            std::vector<RE::FormID>  targeted;  // the test kit: everyone a homie has had as his target since asr.crewstats reset
             unsigned                 hushedLines = 0;   // subtitles of theirs taken off (a line each)
             unsigned                 hushedSounds = 0;  // their voice handles stopped
             std::uint32_t            handover = 0;
@@ -938,7 +938,15 @@ namespace AhShitRim::Homies
             }
         }
 
-        // Whether a_actor is one the followers shoot (Crew::IsFoe): hostile to the player, or fighting him or the crew
+        // Whether he stands at a place Grove Street took.
+        bool OnTurf(const Homie& a_homie)
+        {
+            return std::any_of(state.spots.begin(), state.spots.end(), [&](const Spot& a_spot) {
+                return a_spot.kind == SpotKind::Turf && std::find(a_spot.standing.begin(), a_spot.standing.end(), a_homie.id) != a_spot.standing.end();
+            });
+        }
+
+        // Whether a_actor is one the homies shoot (Crew::IsFoe): hostile to the player, or fighting him or the crew
         // without fleeing; never an animal that isn't aggressive (an elk running from CJ has him as its combat target).
         bool IsFoe(RE::PlayerCharacter* a_player, RE::Actor* a_actor)
         {
@@ -955,8 +963,11 @@ namespace AhShitRim::Homies
             return Crew::IsFoe(hostile, fightsUs, fleeing, animal, aggressive);
         }
 
-        // The followers' targets: the nearest foe (IsFoe) in sight and in his gun's range. Skyrim's own fights are
-        // called off: theirs are picked here.
+        // The homies' targets: the nearest foe (IsFoe) in sight and in his gun's range. The followers' and those's on Grove
+        // Street's turf, who hold their ground there, are anyone who fights the player or a homie; those at a hold's gate
+        // only defend their own, so they leave the guards after CJ alone. The followers' are within kTargetRange of CJ; the
+        // others fight round their place wherever he is. Skyrim's own fights are called off: theirs are
+        // picked here.
         void Look(RE::PlayerCharacter* a_player)
         {
             auto* lists = RE::ProcessLists::GetSingleton();
@@ -964,17 +975,23 @@ namespace AhShitRim::Homies
                 return;
             }
             const auto                   cj = a_player->GetPosition();
-            std::vector<RE::Actor*>      enemies;
+            struct Enemy
+            {
+                RE::Actor* actor;
+                bool       nearCj;
+                bool       onHomie;  // he fights a homie
+            };
+            std::vector<Enemy>           enemies;
             const float                  now = RE::GetDurationOfApplicationRunTime() / 1000.0f;
             std::vector<std::pair<RE::FormID, float>> animals;
             for (auto& handle : lists->highActorHandles) {
                 auto  ptr = handle.get();
                 auto* actor = ptr.get();
                 if (!actor || actor == a_player || actor->IsDead() || actor->IsDisabled() || !actor->Is3DLoaded() || IsHomie(actor) ||
-                    actor->IsPlayerTeammate() || actor->GetPosition().GetDistance(cj) > kTargetRange * Crew::kMeter) {
+                    actor->IsPlayerTeammate()) {
                     continue;
                 }
-                if (!IsFoe(a_player, actor)) {
+                if (!Turf::IsAttacker(actor) && !IsFoe(a_player, actor)) {
                     continue;
                 }
                 if (actor->HasKeywordString("ActorTypeAnimal")) {
@@ -987,21 +1004,26 @@ namespace AhShitRim::Homies
                         continue;
                     }
                 }
-                enemies.push_back(actor);
+                auto* foe = actor->GetActorRuntimeData().currentCombatTarget.get().get();
+                enemies.push_back({ actor, actor->GetPosition().GetDistance(cj) <= kTargetRange * Crew::kMeter, foe && IsHomie(foe) });
             }
             state.animalsFighting = std::move(animals);  // one that stopped fighting starts over
             for (auto& h : state.homies) {
                 auto* actor = Get(h);
                 h.target = {};
-                if (!actor || !h.follower || actor->IsDead()) {
+                if (!actor || actor->IsDead()) {
                     continue;
                 }
-                if (actor->IsInCombat()) {
+                if (h.follower && actor->IsInCombat()) {
                     actor->StopCombat();
                 }
                 RE::Actor* best = nullptr;
                 float      bestDistance = INFINITY;
-                for (auto* e : enemies) {
+                const bool onTurf = !h.follower && OnTurf(h);
+                for (const auto& [e, nearCj, onHomie] : enemies) {
+                    if (h.follower ? !nearCj : !onTurf && !onHomie) {
+                        continue;
+                    }
                     const float d = e->GetPosition().GetDistance(actor->GetPosition()) / Crew::kMeter;
                     bool        unused = false;
                     if (d < bestDistance && Crew::MayShoot(d, h.weapon, actor->HasLineOfSight(e, unused))) {
@@ -1611,6 +1633,18 @@ namespace AhShitRim::Homies
 
     unsigned DebugHushed() { return state.hushedLines; }
     unsigned DebugHushedSounds() { return state.hushedSounds; }
+
+    std::vector<DebugSight> DebugSightsOf(RE::Actor* a_actor)
+    {
+        std::vector<DebugSight> out;
+        for (const auto& h : state.homies) {
+            if (auto* actor = Get(h); actor && a_actor && !actor->IsDead()) {
+                bool unused = false;
+                out.push_back({ h.id, a_actor->GetPosition().GetDistance(actor->GetPosition()) / Crew::kMeter, actor->HasLineOfSight(a_actor, unused) });
+            }
+        }
+        return out;
+    }
 
     int DebugCount(bool a_followers)
     {

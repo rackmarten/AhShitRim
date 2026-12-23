@@ -1558,7 +1558,7 @@ namespace AhShitRim::TestKit
 
             SkseTestKit::AddCommand("asr.crewstats", "[reset=<bool>]",
                 "The crew's counters since the last reset: Skyrim subtitles of theirs taken off and voice handles stopped (Hush), puts "
-                "of the follow package, gear taken off, and everyone a follower has had as his target (targeted, refs)",
+                "of the follow package, gear taken off, and everyone a homie has had as his target (targeted, refs)",
                 [](Call& a_call) -> Json {
                     const auto stats = Homies::DebugStatsOf(a_call.Flag("reset", false));
                     JsonArray  targeted;
@@ -3647,7 +3647,7 @@ namespace AhShitRim::TestKit
                 "go first, and every Thane title (asr.crew thanes=-1 has the game's own back), days= and hours= move Skyrim's clock that long on (the attack clock runs on it while CJ has the player), fresh=true has "
                 "the crew's spots fill in view for 3 s (as after a handover). With homies, the crew's homies made (standing and following), and "
                 "attack: the counter-attack on now (its place, zone, game hours left, whether CJ is near enough for the waves, how many of "
-                "how many came and how many of them stand), the hours to the next one and the zone attacked last",
+                "how many came and how many of them stand), the hours to the next one, the seconds of play it takes too (rest) and the zone attacked last",
                 [](Call& a_call) -> Json {
                     if (a_call.Flag("clear", false)) {
                         Turf::DebugClear();
@@ -3750,11 +3750,31 @@ namespace AhShitRim::TestKit
                     const auto squares = Turf::Squares();
                     out["attackedSquares"] = static_cast<int>(std::ranges::count_if(squares, [](const Turf::Square& a_square) { return a_square.attacked; }));
                     const auto attack = Turf::DebugAttackNow();
+                    JsonArray  them;  // theirs standing: whom they fight, and how many homies see them (of about), the nearest's distance
+                    for (const auto id : attack.standing) {
+                        auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                        if (!actor) {
+                            continue;
+                        }
+                        const auto sights = Homies::DebugSightsOf(actor);
+                        double     nearest = -1.0;
+                        int        see = 0;
+                        for (const auto& sight : sights) {
+                            nearest = nearest < 0.0 ? sight.metres : (std::min)(nearest, static_cast<double>(sight.metres));
+                            see += sight.sees ? 1 : 0;
+                        }
+                        auto* target = actor->GetActorRuntimeData().currentCombatTarget.get().get();
+                        auto* player = RE::PlayerCharacter::GetSingleton();
+                        them.emplace_back(JsonObject{ { "ref", SkseTestKit::FormId(id) }, { "inCombat", actor->IsInCombat() },
+                            { "target", target ? (target == player ? std::string("player") : Homies::IsHomie(target) ? std::string("homie") : SkseTestKit::FormId(target->GetFormID())) : std::string() },
+                            { "metresToCj", Round(actor->GetPosition().GetDistance(player->GetPosition()) * Pose::kMetersPerUnit) },
+                            { "metresToHomie", Round(nearest) }, { "seenBy", see } });
+                    }
                     out["attack"] = JsonObject{ { "on", attack.on }, { "location", SkseTestKit::FormId(attack.location) }, { "name", attack.name },
                         { "zone", JsonArray{ attack.zone.x, attack.zone.y } }, { "hoursLeft", Round(attack.hoursLeft) },
                         { "hoursToNext", Round(attack.hoursToNext) }, { "fighting", attack.fighting }, { "waves", attack.waves },
-                        { "launched", attack.launched }, { "alive", attack.alive }, { "toBring", attack.toBring }, { "made", attack.made },
-                        { "last", attack.hasLast ? Json(JsonArray{ attack.last.x, attack.last.y }) : Json() },
+                        { "launched", attack.launched }, { "alive", attack.alive }, { "toBring", attack.toBring }, { "made", attack.made }, { "them", std::move(them) },
+                        { "last", !attack.recent.empty() ? Json(JsonArray{ attack.recent.front().x, attack.recent.front().y }) : Json() }, { "rest", Round(attack.rest) },
                         { "blip", Turf::Attacked() ? Json(Turf::Attacked()->name) : Json() } };
                     out["homies"] = Homies::DebugCount(false);
                     out["help"] = SaHud::DebugHelp();

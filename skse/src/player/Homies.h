@@ -72,6 +72,14 @@ namespace AhShitRim::Homies
     void       DebugThanes(int a_count);
     int        DebugRecruit(RE::PlayerCharacter* a_player, int a_count);
     int        DebugCount(bool a_followers);
+    // For each homie: his id, how far a_actor is from him (m) and whether he has a line of sight to him.
+    struct DebugSight
+    {
+        std::uint32_t id = 0;
+        float         metres = 0.0f;
+        bool          sees = false;
+    };
+    std::vector<DebugSight> DebugSightsOf(RE::Actor* a_actor);
     RE::Actor* DebugFollower();
     // The ridecrew scenario: every follower.
     std::vector<RE::Actor*> DebugFollowers();

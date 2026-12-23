@@ -184,8 +184,8 @@ namespace AhShitRim::Turf
 
     // ---- Counter-attacks ----
 
-    // No attacks until Grove Street holds kAttackFromZones zones. Then one at a time, on a random held zone (never the one
-    // attacked last), after a random wait that averages kWaitSlowDays at kAttackFromZones, falling in a line to
+    // No attacks until Grove Street holds kAttackFromZones zones. Then one at a time, on a random zone at the edge of its
+    // turf (PickZone; the ones attacked lately get their peace, kRecent of them when there are others), after a random wait that averages kWaitSlowDays at kAttackFromZones, falling in a line to
     // kWaitFastDays at kFullPaceZones and more, and never under kWaitMinDays (12 game hours). The attack's deadline is a
     // fixed kDeadlineDays (12 game hours). All of it runs on game time while CJ has the player.
     inline constexpr int   kAttackFromZones = 3;
@@ -194,6 +194,10 @@ namespace AhShitRim::Turf
     inline constexpr float kWaitFastDays = 1.0f;
     inline constexpr float kWaitMinDays = 0.5f;
     inline constexpr float kDeadlineDays = 0.5f;
+    // Fast travel and waiting spend game days in a moment, so the next attack also waits for this much play (real seconds
+    // with CJ) since the last one was over: time for a mission, or to take more turf.
+    inline constexpr float       kRestSeconds = 20.0f * 60.0f;
+    inline constexpr std::size_t kRecent = 4;
 
     // Once CJ is within kAttackRange of the place before the deadline, its old owners come in waves; 2 of them, plus one
     // for every kZonesPerWave zones held, at most kWavesMost, of kWaveLeast to kWaveMost each. Past kAttackLeave (or
@@ -259,9 +263,18 @@ namespace AhShitRim::Turf
     struct Clock
     {
         float  wait = -1.0f;  // game days to the next attack; under 0 none is waited for yet
-        bool   hasLast = false;
-        Zone   last;  // the zone attacked last
+        float  rest = 0.0f;   // seconds of play before one may come (kRestSeconds)
+        std::vector<Zone> recent;  // the zones attacked lately, the last one first, at most kRecent
         Attack attack;
+
+        void Attacked(Zone a_zone)
+        {
+            std::erase(recent, a_zone);
+            recent.insert(recent.begin(), a_zone);
+            if (recent.size() > kRecent) {
+                recent.resize(kRecent);
+            }
+        }
     };
 
     struct Record
@@ -331,7 +344,9 @@ namespace AhShitRim::Turf
     bool Regroup(Record& a_record, F&& a_zoneOf)
     {
         std::vector<Held>   zones;
-        std::optional<Zone> attacked, last;
+        std::optional<Zone> attacked;
+        std::vector<Zone>   recent;  // in a_record's order once all are placed
+        std::vector<std::pair<Zone, Zone>> homes;
         bool                moved = false;
         for (const auto& held : a_record.zones) {
             std::optional<Zone> home = a_zoneOf(held.taker);
@@ -344,9 +359,7 @@ namespace AhShitRim::Turf
             if (a_record.clock.attack.on && a_record.clock.attack.zone == held.zone) {
                 attacked = home;
             }
-            if (a_record.clock.hasLast && a_record.clock.last == held.zone) {
-                last = home;
-            }
+            homes.emplace_back(held.zone, *home);
             for (const auto& place : held.places) {
                 const std::optional<Zone> known = a_zoneOf(place.location);
                 const Zone                zone = known ? *known : *home;
@@ -373,8 +386,13 @@ namespace AhShitRim::Turf
             clock.attack = {};
         }
         // One lost since it was attacked has no place to go by, and its old numbers would be another zone's now.
-        clock.hasLast = last.has_value();
-        clock.last = last.value_or(Zone{});
+        for (const auto& zone : clock.recent) {
+            const auto it = std::find_if(homes.begin(), homes.end(), [&](const auto& a_home) { return a_home.first == zone; });
+            if (it != homes.end() && std::find(recent.begin(), recent.end(), it->second) == recent.end()) {
+                recent.push_back(it->second);
+            }
+        }
+        clock.recent = std::move(recent);
         return true;
     }
 
@@ -498,14 +516,38 @@ namespace AhShitRim::Turf
 
     // ---- The clock ----
 
-    // The zone to hit, a_roll (0 to 1) picking among the held ones but the one attacked last and a Thane's cities.
-    inline std::optional<Zone> PickZone(const Record& a_record, float a_roll, std::uint16_t a_thanes = 0)
+    inline bool IsLand(Zone a_zone)
     {
+        return std::any_of(kLand.begin(), kLand.end(), [&](const LandRow& a_row) { return a_row.y == a_zone.y && a_zone.x >= a_row.from && a_zone.x <= a_row.to; });
+    }
+
+    // Whether a_zone is at the edge of what a_painted has green: land that isn't lies on one of its four sides, for the
+    // old owners to come from. The sea and what's past Skyrim's border are no such side.
+    inline bool AtEdge(Zone a_zone, std::span<const Painted> a_painted, std::span<const Zone> a_takeable)
+    {
+        constexpr std::array<Zone, 4> kSides{ { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } };
+        return std::any_of(kSides.begin(), kSides.end(), [&](Zone a_side) {
+            const Zone next{ a_zone.x + a_side.x, a_zone.y + a_side.y };
+            return (IsLand(next) || std::find(a_takeable.begin(), a_takeable.end(), next) != a_takeable.end()) &&
+                   std::none_of(a_painted.begin(), a_painted.end(), [&](const Painted& a_other) { return a_other.zone == next; });
+        });
+    }
+
+    // The zone to hit, a_roll (0 to 1) picking among the held ones at the edge of Grove Street's turf (AtEdge) but a Thane's
+    // cities. Never the one attacked last, and none of those attacked lately while there's another: they take turns. None
+    // when nothing is left: all of Skyrim green, or the only one was attacked last (peace until the turf changes).
+    inline std::optional<Zone> PickZone(const Record& a_record, float a_roll, std::span<const Zone> a_takeable = {}, std::uint16_t a_thanes = 0)
+    {
+        const auto        painted = PaintedZones(a_record, a_takeable, a_thanes);
+        const auto&       recent = a_record.clock.recent;
         std::vector<Zone> from;
         for (const auto& held : a_record.zones) {
-            if ((!a_record.clock.hasLast || !(held.zone == a_record.clock.last)) && !IsCity(held.zone, a_thanes)) {
+            if (!IsCity(held.zone, a_thanes) && AtEdge(held.zone, painted, a_takeable)) {
                 from.push_back(held.zone);
             }
+        }
+        for (std::size_t i = 0; i < recent.size() && (i == 0 || from.size() > 1); ++i) {
+            std::erase(from, recent[i]);
         }
         if (from.empty()) {
             return std::nullopt;
@@ -536,14 +578,16 @@ namespace AhShitRim::Turf
     // a_days of game time passed while CJ had the player. a_debugWait, when over 0, is the wait in game days instead of
     // the curve's ([Debug] TurfAttackHours). Under kAttackFromZones nothing is waited for: a clock that was running
     // starts again when the third zone is held. a_thanes: the holds whose cities are safe; an attack on a zone that
-    // becomes one is off.
-    inline Outcome Tick(Record& a_record, float a_days, Rolls a_rolls, float a_debugWait = 0.0f, std::uint16_t a_thanes = 0)
+    // becomes one is off. a_seconds: the play that took, for kRestSeconds (which a_debugWait does without).
+    inline Outcome Tick(Record& a_record, float a_days, Rolls a_rolls, float a_debugWait = 0.0f, std::uint16_t a_thanes = 0, float a_seconds = 0.0f,
+        std::span<const Zone> a_takeable = {})
     {
         auto& clock = a_record.clock;
         const int zones = Contested(a_record, a_thanes);
         if (clock.attack.on) {
             if (!HeldAt(a_record, clock.attack.zone) || IsCity(clock.attack.zone, a_thanes)) {
                 clock.attack = {};  // the zone went some other way, or the city's Thane has it now
+                clock.rest = kRestSeconds;
                 return {};
             }
             clock.attack.left -= a_days;
@@ -551,10 +595,12 @@ namespace AhShitRim::Turf
                 const auto zone = clock.attack.zone;
                 clock.attack = {};
                 clock.wait = -1.0f;
+                clock.rest = kRestSeconds;
                 return { Step::Lost, zone };
             }
             return {};
         }
+        clock.rest = (std::max)(0.0f, clock.rest - a_seconds);
         if (zones < kAttackFromZones) {
             clock.wait = -1.0f;
             return {};
@@ -563,18 +609,17 @@ namespace AhShitRim::Turf
             clock.wait = a_debugWait > 0.0f ? a_debugWait : WaitDays(zones, a_rolls.wait);
             return {};
         }
-        clock.wait -= a_days;
-        if (clock.wait > 0.0f) {
+        clock.wait = (std::max)(0.0f, clock.wait - a_days);
+        if (clock.wait > 0.0f || (clock.rest > 0.0f && !(a_debugWait > 0.0f))) {
             return {};
         }
         clock.wait = -1.0f;
-        const auto zone = PickZone(a_record, a_rolls.pick, a_thanes);
+        const auto zone = PickZone(a_record, a_rolls.pick, a_takeable, a_thanes);
         if (!zone) {
             return {};
         }
         clock.attack = { true, *zone, kDeadlineDays };
-        clock.hasLast = true;
-        clock.last = *zone;
+        clock.Attacked(*zone);
         return { Step::Started, *zone };
     }
 
@@ -583,6 +628,7 @@ namespace AhShitRim::Turf
     {
         a_record.clock.attack = {};
         a_record.clock.wait = -1.0f;
+        a_record.clock.rest = kRestSeconds;
     }
 
     // Grove Street loses a_zone: gone from the record, with what it held, for the caller to take the homies and the
@@ -603,14 +649,15 @@ namespace AhShitRim::Turf
 
     // ---- The co-save record ----
 
-    // ASGT version 2: the zone count, then each zone: x, y (int32), taker (form id), since (game days, float), the place
+    // ASGT version 3: the zone count, then each zone: x, y (int32), taker (form id), since (game days, float), the place
     // count, then each place: its location (form id), its base count and the bases; then the clock: the days to the next
-    // attack (float, under 0 none), whether a zone was attacked last (uint32) and its x and y (int32), whether an attack is
-    // on (uint32), its zone x and y (int32) and the days left to its deadline (float). Little-endian, the form ids as the
+    // attack (float, under 0 none), the seconds of play before it may come (float), how many zones were attacked lately
+    // (uint32) and each one's x and y (int32), the last one first, whether an attack is on (uint32), its zone x and y (int32) and the days left to its deadline (float). Little-endian, the form ids as the
     // save had them (Turf.cpp resolves them for the load order). Version 1 had each zone's attackAt (float, unused) after
-    // since and no clock; it reads, the clock starting afresh.
+    // since and no clock; it reads, the clock starting afresh. Version 2 had no seconds, and in place of the zones attacked
+    // lately whether there was a last one (uint32) and its x and y, there or not.
     inline constexpr std::uint32_t kRecordType = 0x54475341;  // "ASGT"
-    inline constexpr std::uint32_t kVersion = 2;
+    inline constexpr std::uint32_t kVersion = 3;
     inline constexpr std::size_t   kMaxZones = 1024;  // a damaged record can't ask for more
     inline constexpr std::size_t   kMaxPlaces = 64;
 
@@ -643,9 +690,13 @@ namespace AhShitRim::Turf
         }
         const auto& clock = a_record.clock;
         put(clock.wait);
-        put(static_cast<std::uint32_t>(clock.hasLast ? 1 : 0));
-        put(clock.last.x);
-        put(clock.last.y);
+        put(clock.rest);
+        const auto recent = (std::min)(clock.recent.size(), kRecent);
+        put(static_cast<std::uint32_t>(recent));
+        for (std::size_t i = 0; i < recent; ++i) {
+            put(clock.recent[i].x);
+            put(clock.recent[i].y);
+        }
         put(static_cast<std::uint32_t>(clock.attack.on ? 1 : 0));
         put(clock.attack.zone.x);
         put(clock.attack.zone.y);
@@ -700,14 +751,25 @@ namespace AhShitRim::Turf
         }
         if (a_version >= 2) {
             auto&         clock = record.clock;
-            std::uint32_t hasLast = 0, on = 0;
-            if (!get(clock.wait) || !get(hasLast) || !get(clock.last.x) || !get(clock.last.y) || !get(on) || !get(clock.attack.zone.x) ||
-                !get(clock.attack.zone.y) || !get(clock.attack.left)) {
+            std::uint32_t recent = 0, on = 0;
+            if (!get(clock.wait) || (a_version >= 3 && !get(clock.rest)) || !get(recent) || (a_version >= 3 && recent > kRecent)) {
+                return false;
+            }
+            for (std::uint32_t i = 0; i < (a_version >= 3 ? recent : 1u); ++i) {
+                Zone zone;
+                if (!get(zone.x) || !get(zone.y)) {
+                    return false;
+                }
+                if (recent) {
+                    clock.recent.push_back(zone);
+                }
+            }
+            if (!get(on) || !get(clock.attack.zone.x) || !get(clock.attack.zone.y) || !get(clock.attack.left)) {
                 return false;
             }
             // What a damaged record could ask for is held to what the rules give: no negative or endless waits.
             clock.wait = std::isfinite(clock.wait) ? std::clamp(clock.wait, -1.0f, 30.0f) : -1.0f;
-            clock.hasLast = hasLast != 0;
+            clock.rest = std::isfinite(clock.rest) ? std::clamp(clock.rest, 0.0f, kRestSeconds) : 0.0f;
             clock.attack.on = on != 0 && std::isfinite(clock.attack.left);
             clock.attack.left = std::isfinite(clock.attack.left) ? std::clamp(clock.attack.left, 0.0f, kDeadlineDays) : 0.0f;
             if (!clock.attack.on) {

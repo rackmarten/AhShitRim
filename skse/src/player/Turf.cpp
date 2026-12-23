@@ -741,14 +741,14 @@ namespace AhShitRim::Turf
                 return;
             }
             const auto before = state.record.clock.attack;
-            const auto outcome = Tick(state.record, days, { Roll(), Roll() }, state.debugWait, Cities());
+            const auto outcome = Tick(state.record, days, { Roll(), Roll() }, state.debugWait, Cities(), a_delta, state.takeable);
             if (outcome.step == Step::Started) {
                 if (const auto* place = AttackKnown()) {
                     StartedAttack(*place);
                 } else {
                     // A held zone none of whose places the data has any more (a mod gone): nothing to defend.
                     SKSE::log::warn("turf: zone {},{} has no place the data knows: the attack on it is called off", outcome.zone.x, outcome.zone.y);
-                    state.record.clock.attack = {};
+                    Defend(state.record);
                 }
             } else if (outcome.step == Step::Lost) {
                 EndFight("the deadline passed");
@@ -942,6 +942,11 @@ namespace AhShitRim::Turf
         return Alive() + static_cast<int>(state.leaving.size()) + (recently ? 1 : 0);
     }
 
+    bool IsAttacker(const RE::Actor* a_actor)
+    {
+        return std::any_of(state.fight.out.begin(), state.fight.out.end(), [&](const Attacker& a_attacker) { return a_attacker.actor.get().get() == a_actor; });
+    }
+
     std::optional<UnderAttack> Attacked()
     {
         std::scoped_lock guard(state.squaresLock);
@@ -961,8 +966,13 @@ namespace AhShitRim::Turf
         DebugAttack out;
         const auto& clock = state.record.clock;
         out.hoursToNext = clock.wait < 0.0f ? -1.0f : Hours(clock.wait);
-        out.hasLast = clock.hasLast;
-        out.last = clock.last;
+        for (const auto& attacker : state.fight.out) {
+            if (const auto ref = attacker.actor.get(); ref && !ref->IsDead()) {
+                out.standing.push_back(ref->GetFormID());
+            }
+        }
+        out.recent = clock.recent;
+        out.rest = clock.rest;
         out.on = clock.attack.on;
         out.zone = clock.attack.zone;
         out.hoursLeft = clock.attack.on ? Hours(clock.attack.left) : 0.0f;
@@ -987,8 +997,7 @@ namespace AhShitRim::Turf
         }
         EndFight("the kit starts another");
         state.record.clock.attack = { true, known->zone, kDeadlineDays };
-        state.record.clock.hasLast = true;
-        state.record.clock.last = known->zone;
+        state.record.clock.Attacked(known->zone);
         state.record.clock.wait = -1.0f;
         StartedAttack(*known);
         return true;

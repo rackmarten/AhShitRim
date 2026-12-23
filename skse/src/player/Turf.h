@@ -45,6 +45,8 @@ namespace AhShitRim::Turf
 
     // How many of the attackers are standing (the quick save waits for them as it does for the wanted level's force).
     int Attackers();
+    // Whether a_actor is one of those who came back for the place under attack.
+    bool IsAttacker(const RE::Actor* a_actor);
 
     // The green squares in Tamriel units, for the radar and the map (PaintedZones): the held zones, the capitals of the
     // holds the player is Thane of, and the gaps most of whose neighbours are green. Square::attacked is set on the zone a
@@ -96,8 +98,9 @@ namespace AhShitRim::Turf
         int           alive = 0;             // of theirs standing now
         int           toBring = 0;           // of the wave being sent, not yet in
         int           made = 0;              // theirs made in all, alive or not
-        bool          hasLast = false;
-        Zone          last;                  // the zone attacked last
+        std::vector<std::uint32_t> standing;  // those of theirs alive now
+        std::vector<Zone> recent;            // the zones attacked lately, the last one first
+        float         rest = 0.0f;           // seconds of play before the next may come
     };
     DebugAttack DebugAttackNow();
     // Starts an attack on a_location's zone as the clock would; false if a_location isn't held.

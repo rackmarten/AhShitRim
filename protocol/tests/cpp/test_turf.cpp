@@ -148,8 +148,7 @@ TEST_CASE("turf: a save with bigger zones is regrouped by where its places stand
     Turf::Take(record, { 0, -2 }, { kUnknown, {} }, 13.0f);
     Turf::Take(record, { 0, 0 }, { kOther, {} }, 14.0f);
     record.clock.attack = { true, { 0, -2 }, 0.25f };
-    record.clock.hasLast = true;
-    record.clock.last = { 0, -2 };
+    record.clock.recent = { Turf::Zone{ 0, -2 } };
 
     REQUIRE(Turf::Regroup(record, zoneOf));
     REQUIRE(record.zones.size() == 3);
@@ -170,15 +169,13 @@ TEST_CASE("turf: a save with bigger zones is regrouped by where its places stand
     CHECK(record.clock.attack.on);
     CHECK(record.clock.attack.zone == Turf::Zone{ 0, -3 });
     CHECK(record.clock.attack.left == 0.25f);
-    CHECK(record.clock.hasLast);
-    CHECK(record.clock.last == Turf::Zone{ 0, -3 });
+    CHECK(record.clock.recent == std::vector{ Turf::Zone{ 0, -3 } });
 
     // Again nothing moves, not even a zone attacked last that was lost since.
-    record.clock.last = { 5, 5 };
+    record.clock.recent = { Turf::Zone{ 5, 5 } };
     CHECK_FALSE(Turf::Regroup(record, zoneOf));
     CHECK(record.zones.size() == 3);
-    CHECK(record.clock.hasLast);
-    CHECK(record.clock.last == Turf::Zone{ 5, 5 });
+    CHECK(record.clock.recent == std::vector{ Turf::Zone{ 5, 5 } });
 }
 
 TEST_CASE("turf: regrouping puts zones that fall together in one, and forgets a last attack it can't place")
@@ -186,15 +183,14 @@ TEST_CASE("turf: regrouping puts zones that fall together in one, and forgets a 
     Turf::Record record;
     Turf::Take(record, { 3, 3 }, { kBleakFalls, {} }, 9.0f);
     Turf::Take(record, { 4, 4 }, { kEmbershard, {} }, 5.0f);
-    record.clock.hasLast = true;
-    record.clock.last = { 7, 7 };
+    record.clock.recent = { Turf::Zone{ 7, 7 } };
     REQUIRE(Turf::Regroup(record, [](std::uint32_t) { return std::optional(Turf::Zone{ 1, 1 }); }));
     REQUIRE(record.zones.size() == 1);
     CHECK(record.zones[0].zone == Turf::Zone{ 1, 1 });
     CHECK(record.zones[0].taker == kBleakFalls);
     CHECK(record.zones[0].since == 5.0f);
     CHECK(record.zones[0].places.size() == 2);
-    CHECK_FALSE(record.clock.hasLast);
+    CHECK(record.clock.recent.empty());
     CHECK_FALSE(record.clock.attack.on);
 
     Turf::Record empty;
@@ -256,7 +252,7 @@ TEST_CASE("turf: nobody attacks a Thane's city, and it doesn't count for the clo
 
     Turf::Take(record, { 2, 2 }, { 4, {} }, 1.0f);
     for (float roll = 0.0f; roll <= 1.0f; roll += 0.05f) {
-        const auto zone = Turf::PickZone(record, roll, 1);
+        const auto zone = Turf::PickZone(record, roll, {}, 1);
         REQUIRE(zone.has_value());
         CHECK_FALSE(*zone == Turf::Zone{ 1, -1 });
     }
@@ -265,6 +261,7 @@ TEST_CASE("turf: nobody attacks a Thane's city, and it doesn't count for the clo
     record.clock.attack = { true, { 1, -1 }, 0.25f };
     CHECK(Turf::Tick(record, 0.5f, {}, 0.0f, 1).step == Turf::Step::None);
     CHECK_FALSE(record.clock.attack.on);
+    CHECK(record.clock.rest == Turf::kRestSeconds);  // over is over: the next takes its time as after a defence
     CHECK(Turf::HeldAt(record, { 1, -1 }) != nullptr);
 }
 
@@ -306,8 +303,8 @@ TEST_CASE("turf: the co-save record round trips and refuses a damaged one")
     Turf::Take(record, { 0, -2 }, { 0x00019188, {} }, 12.0f);
     Turf::Take(record, { -3, 1 }, { 0x0001A2B3, { 0x00055936 } }, 20.25f);
     record.clock.wait = 1.25f;
-    record.clock.hasLast = true;
-    record.clock.last = { 0, -2 };
+    record.clock.rest = 300.0f;
+    record.clock.recent = { Turf::Zone{ 0, -2 }, Turf::Zone{ 4, 4 } };
     record.clock.attack = { true, { -3, 1 }, 0.375f };
 
     const auto bytes = Turf::Write(record);
@@ -323,8 +320,8 @@ TEST_CASE("turf: the co-save record round trips and refuses a damaged one")
     CHECK(back.zones[0].places[1].bases.empty());
     CHECK(back.zones[1].zone == Turf::Zone{ -3, 1 });
     CHECK(back.clock.wait == 1.25f);
-    CHECK(back.clock.hasLast);
-    CHECK(back.clock.last == Turf::Zone{ 0, -2 });
+    CHECK(back.clock.rest == 300.0f);
+    CHECK(back.clock.recent == std::vector{ Turf::Zone{ 0, -2 }, Turf::Zone{ 4, 4 } });
     CHECK(back.clock.attack.on);
     CHECK(back.clock.attack.zone == Turf::Zone{ -3, 1 });
     CHECK(back.clock.attack.left == 0.375f);
@@ -371,6 +368,31 @@ TEST_CASE("turf: a version 1 record reads, with a clock that starts afresh; a da
     CHECK(back.clock.wait < 0.0f);
     CHECK_FALSE(back.clock.attack.on);
     CHECK_FALSE(Turf::Read(2, v1.data(), v1.size(), back));  // read as version 2 it has no clock: cut short
+
+    // Version 2: the clock with the last zone attacked, no seconds of play.
+    for (const std::uint32_t hasLast : { 1u, 0u }) {
+        auto v2 = v1;
+        v2.erase(v2.begin() + 20, v2.begin() + 24);  // version 1's attackAt
+        const auto add = [&](const auto& a_value) {
+            const auto* bytes = reinterpret_cast<const std::uint8_t*>(&a_value);
+            v2.insert(v2.end(), bytes, bytes + sizeof(a_value));
+        };
+        add(1.5f);
+        add(hasLast);
+        add(std::int32_t{ hasLast ? 3 : 0 });
+        add(std::int32_t{ hasLast ? -4 : 0 });
+        add(std::uint32_t{ 1 });
+        add(std::int32_t{ 0 });
+        add(std::int32_t{ -2 });
+        add(0.25f);
+        REQUIRE(Turf::Read(2, v2.data(), v2.size(), back));
+        CHECK(back.clock.wait == 1.5f);
+        CHECK(back.clock.rest == 0.0f);
+        CHECK(back.clock.recent == (hasLast ? std::vector{ Turf::Zone{ 3, -4 } } : std::vector<Turf::Zone>{}));
+        CHECK(back.clock.attack.on);
+        CHECK(back.clock.attack.zone == Turf::Zone{ 0, -2 });
+        CHECK(back.clock.attack.left == 0.25f);
+    }
 
     Turf::Record record;
     Turf::Take(record, { 0, 0 }, { kEmbershard, {} }, 1.0f);
@@ -473,8 +495,7 @@ TEST_CASE("turf: no attack under 3 zones; then a wait, then one on a held zone b
     CHECK(start.zone == Turf::Zone{ 0, 0 });
     CHECK(record.clock.attack.on);
     CHECK(record.clock.attack.left == Turf::kDeadlineDays);
-    CHECK(record.clock.hasLast);
-    CHECK(record.clock.last == Turf::Zone{ 0, 0 });
+    CHECK(record.clock.recent == std::vector{ Turf::Zone{ 0, 0 } });
     CHECK(record.clock.wait < 0.0f);
 
     // One at a time: while it's on, no other starts, however long it takes.
@@ -485,7 +506,10 @@ TEST_CASE("turf: no attack under 3 zones; then a wait, then one on a held zone b
     Turf::Defend(record);
     CHECK_FALSE(record.clock.attack.on);
     CHECK(Turf::Tick(record, 0.0f, { 0.0f, 0.0f }).step == Turf::Step::None);
-    const auto second = Turf::Tick(record, Turf::kWaitMinDays, { 0.0f, 0.0f });  // the lowest pick again
+    // 12 hours of fast travel and waiting are over in a moment: the next one waits for 20 minutes of play too.
+    CHECK(Turf::Tick(record, Turf::kWaitMinDays, { 0.0f, 0.0f }).step == Turf::Step::None);
+    CHECK(Turf::Tick(record, 5.0f, { 0.0f, 0.0f }, 0.0f, 0, Turf::kRestSeconds - 1.0f).step == Turf::Step::None);
+    const auto second = Turf::Tick(record, 0.0f, { 0.0f, 0.0f }, 0.0f, 0, 2.0f);  // the lowest pick again
     REQUIRE(second.step == Turf::Step::Started);
     CHECK(second.zone == Turf::Zone{ 1, 0 });  // not 0,0 again
 
@@ -494,11 +518,72 @@ TEST_CASE("turf: no attack under 3 zones; then a wait, then one on a held zone b
         const float roll = static_cast<float>(i) / 19.0f;
         const auto  pick = Turf::PickZone(record, roll);
         REQUIRE(pick);
-        CHECK_FALSE(*pick == record.clock.last);
+        CHECK_FALSE(*pick == record.clock.recent.front());
     }
     CHECK(Turf::PickZone(Holding(1), 0.5f)->x == 0);  // a lone zone is all there is (never reached: 3 are held)
     Turf::Record none;
     CHECK_FALSE(Turf::PickZone(none, 0.5f));
+}
+
+TEST_CASE("turf: the zones attacked lately have their peace while there are others")
+{
+    // Three zones: each once before any comes again, whatever the rolls.
+    auto record = Holding(3);
+    for (int i = 0; i < 9; ++i) {
+        const auto pick = Turf::PickZone(record, static_cast<float>(i % 5) / 4.0f);
+        REQUIRE(pick);
+        const auto& recent = record.clock.recent;
+        CHECK(std::find(recent.begin(), recent.begin() + (std::min)(recent.size(), std::size_t{ 2 }), *pick) == recent.begin() + (std::min)(recent.size(), std::size_t{ 2 }));
+        record.clock.Attacked(*pick);
+        CHECK(record.clock.recent.front() == *pick);
+        CHECK(record.clock.recent.size() <= Turf::kRecent);
+    }
+
+    // The debug wait doesn't wait for the play.
+    record.clock.rest = Turf::kRestSeconds;
+    Turf::Tick(record, 0.0f, {}, 0.01f);
+    CHECK(Turf::Tick(record, 0.02f, {}, 0.01f).step == Turf::Step::Started);
+}
+
+TEST_CASE("turf: only zones at the edge of the turf are attacked, never one in the middle")
+{
+    // A block of 3 by 3 inland: its middle one has Grove Street on all four sides.
+    Turf::Record record;
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 2; x < 5; ++x) {
+            Turf::Take(record, { x, y }, { 0x00020000u + static_cast<std::uint32_t>(y * 10 + x), {} }, 1.0f);
+        }
+    }
+    const auto edge = [&](Turf::Zone a_zone, std::uint16_t a_thanes = 0) { return Turf::AtEdge(a_zone, Turf::PaintedZones(record, {}, a_thanes), {}); };
+    CHECK_FALSE(edge({ 3, 1 }));
+    CHECK(edge({ 3, 2 }));
+    CHECK(edge({ 2, 0 }));
+    for (int i = 0; i <= 50; ++i) {
+        const auto pick = Turf::PickZone(record, static_cast<float>(i) / 50.0f);
+        REQUIRE(pick);
+        CHECK_FALSE(*pick == Turf::Zone{ 3, 1 });
+    }
+    // Lose a side and the middle is open.
+    Turf::Lose(record, { 3, 2 });
+    CHECK(edge({ 3, 1 }));
+
+    // A Thane's city covers a side like any green: Whiterun (1,0) west of (2,0).
+    Turf::Record beside;
+    for (const auto zone : { Turf::Zone{ 2, 0 }, Turf::Zone{ 3, 0 }, Turf::Zone{ 2, 1 }, Turf::Zone{ 2, -1 } }) {
+        Turf::Take(beside, zone, { 0x00030000u + static_cast<std::uint32_t>(zone.x * 10 + zone.y + 5), {} }, 1.0f);
+    }
+    CHECK(Turf::AtEdge({ 2, 0 }, Turf::PaintedZones(beside, {}, 0), {}));
+    CHECK_FALSE(Turf::AtEdge({ 2, 0 }, Turf::PaintedZones(beside, {}, 1), {}));
+
+    // The sea and the land past the border are no side to come from: with all of Skyrim green nobody comes.
+    Turf::Record all;
+    std::uint32_t id = 0x00040000u;
+    for (const auto& row : Turf::kLand) {
+        for (auto x = row.from; x <= row.to; ++x) {
+            Turf::Take(all, { x, row.y }, { id++, {} }, 1.0f);
+        }
+    }
+    CHECK_FALSE(Turf::PickZone(all, 0.5f));
 }
 
 TEST_CASE("turf: an attack not beaten by its deadline loses the zone, with what it held, and can be taken again")
