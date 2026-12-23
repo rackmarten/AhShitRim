@@ -152,12 +152,13 @@ namespace AhShitRim::RadarScene
             }
         }
 
-        // What the compass points to, copied out under its lock first.
+        // What the compass points to: the targets of the quests marked active in the journal (Skyrim lists every running
+        // quest's). Copied out under its lock first.
         std::vector<std::pair<RE::TESQuest*, RE::TESQuestTarget*>> targets;
         {
             const RE::BSSpinLockGuard guard(a_player->GetQuestTargetsLock());
             for (const auto& [quest, list] : a_player->GetQuestTargets()) {
-                if (quest && list) {
+                if (quest && list && quest->IsActive()) {
                     for (auto* target : *list) {
                         if (target) {
                             targets.emplace_back(quest, target);
@@ -194,5 +195,20 @@ namespace AhShitRim::RadarScene
         if (const auto where = Locate(marker.get(), info.playerMarkerPath, here)) {
             Add(a_out, Radar::Kind::Waypoint, *where);
         }
+    }
+
+    DebugQuests DebugQuestCount()
+    {
+        DebugQuests out;
+        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+            const RE::BSSpinLockGuard guard(player->GetQuestTargetsLock());
+            for (const auto& [quest, list] : player->GetQuestTargets()) {
+                if (quest && list && !list->empty()) {
+                    out.running++;
+                    out.shown += quest->IsActive() ? 1 : 0;
+                }
+            }
+        }
+        return out;
     }
 }

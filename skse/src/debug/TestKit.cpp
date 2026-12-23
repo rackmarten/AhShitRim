@@ -10,6 +10,7 @@
 #include "debug/LoadTest.h"
 #include "debug/StreamTest.h"
 #include "hud/Overlay.h"
+#include "hud/RadarScene.h"
 #include "hud/SaHud.h"
 #include "hud/SkyrimMessages.h"
 #include "hud/WorldMap.h"
@@ -2610,10 +2611,12 @@ namespace AhShitRim::TestKit
             // (hud/SkyrimMessages: counts since the game started, the last of each).
             SkseTestKit::AddCommand("asr.hud", "",
                 "San Andreas's zone name, vehicle name and help box as drawn last frame (text, alpha 0 to 1, phase), and Skyrim's HUD messages "
-                "restyled or hidden so far (zones, helps, hidden, the last of each and the rule it went by), and the player's Skyrim location",
+                "restyled or hidden so far (zones, helps, hidden, the last of each and the rule it went by), the quests with targets (questsRunning) and "
+                "those on the radar (questsShown), and the player's Skyrim location",
                 [](Call&) -> Json {
                     const auto text = SaHud::DebugTexts();
                     const auto counts = SkyrimMessages::DebugCounted();
+                    const auto quests = RadarScene::DebugQuestCount();
                     auto*      player = RE::PlayerCharacter::GetSingleton();
                     auto*      location = player ? player->GetCurrentLocation() : nullptr;
                     std::string where = location && location->GetName() ? location->GetName() : "";
@@ -2622,7 +2625,7 @@ namespace AhShitRim::TestKit
                         { "help", text.help }, { "helpAlpha", Round(text.helpAlpha) }, { "zones", counts.zones }, { "helps", counts.helps },
                         { "hidden", counts.hidden }, { "lastZone", counts.lastZone }, { "lastHelp", counts.lastHelp },
                         { "lastHidden", counts.lastHidden }, { "lastRule", counts.lastRule }, { "kept", counts.kept }, { "lastKept", counts.lastKept },
-                        { "restyled", SkyrimMessages::Restyled() }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
+                        { "restyled", SkyrimMessages::Restyled() }, { "questsRunning", quests.running }, { "questsShown", quests.shown }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
                 });
 
             SkseTestKit::AddCommand("asr.restyle", "[on=<bool>]",

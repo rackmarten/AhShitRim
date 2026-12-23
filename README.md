@@ -147,7 +147,7 @@ The build also has a few developer keys, off Skyrim's default binds: `;` picks a
 
 ## The radar
 
-While CJ has the player, San Andreas's radar stands in for Skyrim's compass, bottom left as in San Andreas. It turns with the camera and zooms out when CJ drives fast. On it: the marker you put on Skyrim's map (San Andreas's red waypoint), your quest targets (as San Andreas's yellow squares, a triangle up or down when the target is above or below CJ), Ammu-Nation's gun icon near the blacksmiths who keep one, and red dots for whoever is fighting you. Far targets sit on the rim. Indoors it goes dark with only the markers on it.
+While CJ has the player, San Andreas's radar stands in for Skyrim's compass, bottom left as in San Andreas. It turns with the camera and zooms out when CJ drives fast. On it: the marker you put on Skyrim's map (San Andreas's red waypoint), the targets of the quests you've marked active in the journal (as San Andreas's yellow squares, a triangle up or down when the target is above or below CJ), Ammu-Nation's gun icon near the blacksmiths who keep one, and red dots for whoever is fighting you. Far targets sit on the rim. Indoors it goes dark with only the markers on it.
 
 The map is a San Andreas-style map of Skyrim the launcher paints from your own plugins when it starts (`radar-map.png` and `radar-map.json` in `Documents\My Games\AhShitRim`); without it the radar shows plain grey ground.
 

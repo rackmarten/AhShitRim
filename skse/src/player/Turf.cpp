@@ -343,7 +343,7 @@ namespace AhShitRim::Turf
             }
             state.lately[id] = { kLateDeaths, fallback };
             if (taken == Taken::Zone) {
-                SaHud::ShowHelp(std::format("Grove Street took {}.", a_known.name));
+                SaHud::ShowHelp(std::format("Grove Street took {}.", a_known.name), 6.0f, HudHelp::Kind::News);
                 Refresh();
             }
             SKSE::log::info("turf: CJ cleared {} ({:08X}): {} zone {},{}; {} base(s) it was whose{}, {} encounter zone(s) never reset", a_known.name, id,
@@ -553,7 +553,7 @@ namespace AhShitRim::Turf
             return true;
         }
 
-        void Say(std::string a_text) { SaHud::ShowHelp(std::move(a_text), 8.0f); }
+        void Say(std::string a_text) { SaHud::ShowHelp(std::move(a_text), 8.0f, HudHelp::Kind::News); }
 
         // The capitals of the holds the player is Thane of are Grove Street's. A title that comes while the game runs is
         // said, once CJ has the player; the ones a save came with aren't.

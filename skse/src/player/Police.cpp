@@ -1039,7 +1039,7 @@ namespace AhShitRim::Police
                 state.moveAsked && !state.arrived ? " (the barracks never opened: where it was)" : "");
             SaHud::HideBigMessage();
             const std::string where = hold ? std::format("You were let go outside {}.", Wanted::BarracksName(*hold)) : std::string("You were let go.");
-            SaHud::ShowHelp(fine > 0 ? std::format("{} The guards took {} gold for your crimes.", where, fine) : where);
+            SaHud::ShowHelp(fine > 0 ? std::format("{} The guards took {} gold for your crimes.", where, fine) : where, 6.0f, HudHelp::Kind::News);
         }
 
         void Run(RE::PlayerCharacter* a_player, float a_delta, bool a_cjDrawn)

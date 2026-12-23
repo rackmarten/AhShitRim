@@ -234,13 +234,9 @@ namespace AhShitRim::WorldMap
             // San Andreas's sea all over the screen first: past the picture's edges it's what shows, not Skyrim's 3D map.
             shapes.push_back({ Overlay::kWhite, { { 0, 0 }, { width, 0 }, { width, height }, { 0, height } }, Packed(Radar::kSea) });
             Add(shapes, camera, TerritoryMap::Picture(*bounds, kCells), texture, width, height);
-            // The zones' edge is as wide on the screen however far the map is zoomed out: units per pixel at the middle.
-            const auto& at = camera->world.translate;
-            const auto  here = ProjectWith(camera, { at.x, at.y, 0.0f }, width, height), east = ProjectWith(camera, { at.x + 1000.0f, at.y, 0.0f }, width, height);
-            const float pixels = here && east ? std::hypot(east->x - here->x, east->y - here->y) : 0.0f;
-            const float edge = pixels > 0.01f ? TerritoryMap::kEdgePixels * height / 720.0f * 1000.0f / pixels : 0.0f;
-            const auto  zones = HeldZones();
-            Add(shapes, camera, TerritoryMap::Zones(zones, edge, GetTickCount64()), Overlay::kWhite, width, height);
+            const auto   zones = HeldZones();
+            const double seconds = static_cast<double>(GetTickCount64()) / 1000.0;
+            Add(shapes, camera, TerritoryMap::Zones(zones, seconds), Overlay::kWhite, width, height);
 
             Overlay::Target target;
             if (Overlay::DrawNow(shapes, &target)) {

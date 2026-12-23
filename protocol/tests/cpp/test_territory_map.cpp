@@ -60,58 +60,30 @@ TEST_CASE("territory map: no picture without bounds, and a silly cell count is h
     CHECK(TerritoryMap::Picture(kSkyrim, 100000).size() == 64 * 64);
 }
 
-TEST_CASE("territory map: a zone is its green with a darker edge inside it, covering the zone once")
+TEST_CASE("territory map: a zone is one patch of the radar's green over its square, and an empty square isn't drawn")
 {
-    const std::array<TerritoryMap::Zone, 1> held{ { { Turf::SquareOf({ 0, -2 }) } } };
-    const auto                              patches = TerritoryMap::Zones(held, 500.0f, 0);
-    REQUIRE(patches.size() == 5);
-    CHECK(patches[0].colour.a == Radar::kGroveTurf.a);
+    const std::array<TerritoryMap::Zone, 2> zones{ { { Turf::SquareOf({ 0, -2 }) }, { {} } } };
+    const auto                              patches = TerritoryMap::Zones(zones, 0.0);
+    REQUIRE(patches.size() == 1);
     CHECK(patches[0].colour.g == Radar::kGroveTurf.g);
-    CHECK(Width(patches[0]) == Turf::kZoneUnits - 1000.0f);
-    float area = 0.0f;
-    for (std::size_t i = 0; i < patches.size(); i++) {
-        area += Area(patches[i]);
-        for (const auto& corner : patches[i].corners) {
-            CHECK(corner.at.x >= 0.0f);
-            CHECK(corner.at.x <= Turf::kZoneUnits);
-            CHECK(corner.at.y >= -2.0f * Turf::kZoneUnits);
-            CHECK(corner.at.y <= -Turf::kZoneUnits);
-        }
-        if (i > 0) {
-            CHECK(patches[i].colour.g == TerritoryMap::kZoneEdge.g);
-            CHECK(patches[i].colour.g < patches[0].colour.g);
-            CHECK(patches[i].colour.a > patches[0].colour.a);
-        }
-    }
-    CHECK(area == doctest::Approx(Turf::kZoneUnits * Turf::kZoneUnits).epsilon(0.001));
+    CHECK(patches[0].colour.a == Radar::kGroveTurf.a);
+    CHECK(Width(patches[0]) == Turf::kZoneUnits);
+    CHECK(Area(patches[0]) == doctest::Approx(Turf::kZoneUnits * Turf::kZoneUnits).epsilon(0.001));
+    CHECK(TerritoryMap::Zones({}, 0.0).empty());
 }
 
-TEST_CASE("territory map: the edge never eats the zone, and an empty square isn't drawn")
+TEST_CASE("territory map: an attacked zone blinks green and red as on the radar, the others stay green")
 {
-    const std::array<TerritoryMap::Zone, 2> zones{ { { Turf::SquareOf({ 1, 1 }) }, { {} } } };
-    const auto                              wide = TerritoryMap::Zones(zones, 1.0e9f, 0);
-    REQUIRE(wide.size() == 5);
-    CHECK(Width(wide[0]) == Turf::kZoneUnits / 2.0f);
-    CHECK(TerritoryMap::Zones(zones, 0.0f, 0).size() == 1);
-    CHECK(TerritoryMap::Zones(zones, NAN, 0).size() == 1);
-    CHECK(TerritoryMap::Zones({}, 500.0f, 0).empty());
-}
-
-TEST_CASE("territory map: an attacked zone's green blinks about once a second, its edge and the other zones stay")
-{
-    CHECK(TerritoryMap::Blink(0) == doctest::Approx(0.5f));
-    CHECK(TerritoryMap::Blink(256) == doctest::Approx(1.0f));
-    CHECK(TerritoryMap::Blink(768) == doctest::Approx(0.0f));
-    CHECK(TerritoryMap::Blink(1024 + 256) == doctest::Approx(1.0f));
-
     const std::array<TerritoryMap::Zone, 2> zones{ { { Turf::SquareOf({ 0, 0 }), true }, { Turf::SquareOf({ 1, 0 }), false } } };
-    const auto                              dark = TerritoryMap::Zones(zones, 500.0f, 768);
-    const auto                              bright = TerritoryMap::Zones(zones, 500.0f, 256);
-    REQUIRE(dark.size() == 10);
-    CHECK(dark[0].colour.a == 0);
-    CHECK(bright[0].colour.a == TerritoryMap::kZone.a);
-    CHECK(dark[1].colour.a == TerritoryMap::kZoneEdge.a);
-    CHECK(dark[5].colour.a == TerritoryMap::kZone.a);
+    for (const double seconds : { 0.1, 0.6, 1.1, 1.6 }) {
+        const auto patches = TerritoryMap::Zones(zones, seconds);
+        const auto expected = Radar::BlinkOn(seconds) ? Radar::kGroveTurf : Radar::kAttackedTurf;
+        REQUIRE(patches.size() == 2);
+        CHECK(patches[0].colour.r == expected.r);
+        CHECK(patches[0].colour.g == expected.g);
+        CHECK(patches[1].colour.g == Radar::kGroveTurf.g);
+    }
+    CHECK(TerritoryMap::Zones(zones, 0.1)[0].colour.r != TerritoryMap::Zones(zones, 0.6)[0].colour.r);
 }
 
 TEST_CASE("territory map: the flat view shows as much of sea level as Skyrim's camera did from its height")

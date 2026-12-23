@@ -243,7 +243,7 @@ namespace AhShitRim::Vitals
                 state.moveAsked && !state.arrived ? " (the temple never opened: where it fell)" : "");
             SaHud::HideBigMessage();
             SaHud::ShowHelp(fee > 0 ? std::format("You wake up at the {}. The healers took {} gold.", state.temple->name, fee) :
-                                      std::format("You wake up at the {}.", state.temple->name));
+                                      std::format("You wake up at the {}.", state.temple->name), 6.0f, HudHelp::Kind::News);
         }
 
         void Run(RE::PlayerCharacter* a_player, float a_seconds, bool a_cjDrawn)

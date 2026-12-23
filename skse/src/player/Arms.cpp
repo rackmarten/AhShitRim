@@ -142,7 +142,7 @@ namespace AhShitRim::Arms
                 // San Andreas's "skill increased", as a help box: a level up since the save was loaded.
                 const int level = Weapons::SkillLevel(i, state.known.skills[i]);
                 if (state.haveLevels && level > state.levels[i]) {
-                    SaHud::ShowHelp(std::format("{} skill: {}", Weapons::kSkillNames[i], Weapons::SkillLevelName(level)));
+                    SaHud::ShowHelp(std::format("{} skill: {}", Weapons::kSkillNames[i], Weapons::SkillLevelName(level)), 6.0f, HudHelp::Kind::News);
                     SKSE::log::info("arms: CJ's {} skill is {} now ({})", Weapons::kSkillNames[i], Weapons::SkillLevelName(level), state.known.skills[i]);
                 }
                 state.levels[i] = level;
