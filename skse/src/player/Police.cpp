@@ -3,6 +3,8 @@
 #include "hud/SaHud.h"
 #include "player/CombatBalance.h"
 #include "player/CheatCodes.h"
+#include "player/Spawner.h"
+#include "player/Turf.h"
 #include "player/Vitals.h"
 #include "knock.h"
 #include "health.h"
@@ -30,17 +32,13 @@ namespace AhShitRim::Police
         constexpr float      kJoinEvery = 1.0f;   // seconds between calls for the hold's guards to join
         constexpr float      kCalmEvery = 0.5f;   // seconds between calling the fight off, while busted or never wanted
         constexpr float      kFightAfter = 0.5f;  // one of ours goes for CJ this long after it's in
-        constexpr float      kSnapFar = 600.0f;     // a spawn spot's navmesh further than this from it is somewhere else: not used
         constexpr float      kGoneRange = 4000.0f;   // a pursuer leaving goes once this far, or out of the player's sight
         constexpr float      kLostRange = 10000.0f;  // one of ours this far off is lost: he leaves
-        constexpr float      kSpawnRise = 300.0f;    // a spawn spot more than this above or below the player is a tower or a ledge: not used
         constexpr float      kOnSpot = 150.0f;       // after the move, the player this far from where it should be is moved there again
         constexpr float      kSettle = 2.0f;         // seconds after a game loads before the crimes and the guards are looked at
         constexpr float      kBarracksRange = 6000.0f;  // the city's barracks this close: half the reinforcements come out of there
         constexpr float      kDragonHeat = 400.0f;   // bringing down the guards' dragon, San Andreas's helicopter
         constexpr float      kChasedAfterRise = 6.0f;  // seconds at least between CJ's chased line on a star gained and the last one
-        constexpr int        kSpawnTries = 6;        // spots tried per spawn
-        constexpr RE::FormID kXMarker = 0x0000003B;  // XMarker: probes the ground for a spawn spot
         constexpr float      kSteerEvery = 0.25f;    // seconds between new spots for the door runner (the car settling, the player turning)
         constexpr float      kSteerMoved = 20.0f;    // or sooner, once the spot moved this far from the last one
 
@@ -622,32 +620,6 @@ namespace AhShitRim::Police
             return !a_player->HasLineOfSight(a_ref, unused);
         }
 
-        // Before one of ours goes: nobody is left fighting it (Skyrim drops a disabled actor later, and a fight with it
-        // kept in someone's AI is a freed actor then), and it fights nobody.
-        void Unlink(RE::Actor* a_gone)
-        {
-            auto* lists = RE::ProcessLists::GetSingleton();
-            if (!a_gone || !lists) {
-                return;
-            }
-            std::vector<RE::NiPointer<RE::Actor>> fighting;
-            lists->ForEachHighActor([&](RE::Actor* a_actor) {
-                if (a_actor && a_actor != a_gone && a_actor->GetActorRuntimeData().currentCombatTarget.get().get() == a_gone) {
-                    fighting.emplace_back(a_actor);
-                }
-                return RE::BSContainer::ForEachResult::kContinue;
-            });
-            for (const auto& actor : fighting) {
-                actor->StopCombat();
-            }
-            if (!a_gone->IsDead()) {
-                a_gone->StopCombat();
-            }
-            if (!fighting.empty()) {
-                SKSE::log::info("police: {} stop fighting {:08X} before it goes", fighting.size(), a_gone->GetFormID());
-            }
-        }
-
         // One step a frame of the first leaving pursuer that can go (from RunFrame, on the main thread).
         void SweepLeaving()
         {
@@ -663,7 +635,7 @@ namespace AhShitRim::Police
                 }
                 if (ref) {
                     if (it->step == 0) {
-                        Unlink(ref->As<RE::Actor>());
+                        Spawner::Unlink(ref->As<RE::Actor>());
                         ref->Disable();
                     } else if (!ref->As<RE::Actor>() || it->purge) {
                         ref->SetDelete(true);  // a ground probe, or a copy left in a save
@@ -727,35 +699,8 @@ namespace AhShitRim::Police
             }
         }
 
-        // A guard of the hold about, whose base ours copy (the hold's guards as the war left them), else the table's.
-        bool Unique(RE::TESBoundObject* a_base)
-        {
-            auto* npc = a_base ? a_base->As<RE::TESNPC>() : nullptr;
-            return npc && npc->IsUnique();
-        }
-
         // The hold's guard record (Wanted::Spawnable: the game's own, never a guard about's runtime base or a unique one).
         RE::TESBoundObject* GuardBase(RE::PlayerCharacter*) { return RE::TESForm::LookupByID<RE::TESBoundObject>(state.hold->guard); }
-
-        // A levelled list (the soldiers' LCharSoldier*) as one of its NPCs (Wanted::PickLeveled, a few lists deep): a reference
-        // made straight from a list is no actor. Anything else as it is.
-        RE::TESBoundObject* Resolve(RE::PlayerCharacter* a_player, RE::TESBoundObject* a_base)
-        {
-            static unsigned roll = 0;
-            for (int depth = 0; depth < 4 && a_base; depth++) {
-                auto* list = a_base->As<RE::TESLevCharacter>();
-                if (!list) {
-                    return a_base->Is(RE::FormType::NPC) ? a_base : nullptr;
-                }
-                std::vector<std::uint16_t> levels;
-                for (const auto& entry : list->entries) {
-                    levels.push_back(entry.level);
-                }
-                const int i = Wanted::PickLeveled(levels.data(), static_cast<int>(levels.size()), a_player->GetLevel(), roll++);
-                a_base = i >= 0 && list->entries[static_cast<std::size_t>(i)].form ? list->entries[static_cast<std::size_t>(i)].form->As<RE::TESBoundObject>() : nullptr;
-            }
-            return a_base && a_base->Is(RE::FormType::NPC) ? a_base : nullptr;
-        }
 
         RE::TESBoundObject* BaseFor(RE::PlayerCharacter* a_player, Wanted::Unit a_unit)
         {
@@ -771,7 +716,7 @@ namespace AhShitRim::Police
             case Wanted::Unit::Mammoth: id = Wanted::kMammoth; break;
             default: return GuardBase(a_player);
             }
-            return Resolve(a_player, RE::TESForm::LookupByID<RE::TESBoundObject>(id));
+            return Spawner::Resolve(a_player, RE::TESForm::LookupByID<RE::TESBoundObject>(id));
         }
 
         // The hold's barracks door's spot outside.
@@ -794,61 +739,6 @@ namespace AhShitRim::Police
 
         Wanted::Point Flat(const RE::NiPoint3& a_at) { return { a_at.x, a_at.y }; }
 
-        // A new reference of a_base at a_at, as it is.
-        RE::NiPointer<RE::TESObjectREFR> Create(RE::PlayerCharacter* a_player, RE::TESBoundObject* a_base, const RE::NiPoint3& a_at)
-        {
-            auto* data = RE::TESDataHandler::GetSingleton();
-            auto* cell = a_player->GetParentCell();
-            if (!data || !a_base || !cell) {
-                return {};
-            }
-            return data
-                ->CreateReferenceAtLocation(a_base, a_at, RE::NiPoint3(0.0f, 0.0f, a_player->GetAngleZ()), cell, a_player->GetWorldspace(), nullptr, nullptr,
-                    RE::ObjectRefHandle(), false, true)
-                .get();
-        }
-
-        // The nearest navmesh to a_at, found with a marker (it has no AI, so it can go at once; an actor created only to be
-        // taken out again left a dangling one in Skyrim's AI that crashed the next load).
-        bool GroundAt(RE::PlayerCharacter* a_player, const RE::NiPoint3& a_at, RE::NiPoint3& a_out)
-        {
-            auto marker = Create(a_player, RE::TESForm::LookupByID<RE::TESBoundObject>(kXMarker), a_at);
-            if (!marker) {
-                return false;
-            }
-            const bool found = marker->MoveToNearestNavmesh();
-            a_out = marker->GetPosition();
-            state.leaving.push_back({ marker->CreateRefHandle(), 0 });
-            // The nearest navmesh may be far off (another island of it) or in a cell that isn't loaded: Skyrim's path
-            // search to and from such a spot is what crashed. Only a spot on loaded navmesh close to the one asked for.
-            auto*       cell = marker->GetParentCell();
-            const float off = std::hypot(a_out.x - a_at.x, a_out.y - a_at.y);
-            if (found && (off > kSnapFar || !cell || !cell->IsAttached())) {
-                SKSE::log::info("police: a spawn spot given up (its navmesh {:.0f} units off{})", off, cell && cell->IsAttached() ? "" : ", in a cell not loaded");
-                return false;
-            }
-            return found;
-        }
-
-        // One of a_base at a_at (on the nearest navmesh when a_snap), or nothing when the spot turns out in view or on a
-        // tower or a ledge: those are found out before anything is made there.
-        RE::TESObjectREFR* Place(RE::PlayerCharacter* a_player, RE::TESBoundObject* a_base, const RE::NiPoint3& a_at, bool a_snap, bool a_anyHeight)
-        {
-            const auto   feet = a_player->GetPosition();
-            RE::NiPoint3 at = a_at;
-            if (a_snap && !GroundAt(a_player, a_at, at)) {
-                SKSE::log::info("police: a spawn spot given up (no navmesh)");
-                return nullptr;
-            }
-            const bool tooHigh = !a_anyHeight && std::abs(at.z - feet.z) > kSpawnRise;
-            const bool seen = Wanted::InView(Wanted::CameraOf(Flat(feet), a_player->GetAngleZ()), a_player->GetAngleZ(), Flat(at));
-            if (tooHigh || seen) {
-                SKSE::log::info("police: a spawn spot given up ({})", tooHigh ? "a tower or a ledge" : "in view");
-                return nullptr;
-            }
-            return Create(a_player, a_base, at).get();
-        }
-
         // Where the next of ours comes from: half of them out of the city's barracks when it's close and out of view,
         // else round CJ, behind him first.
         RE::TESObjectREFR* PlaceSomewhere(RE::PlayerCharacter* a_player, RE::TESBoundObject* a_base, Wanted::Unit a_unit, const char*& a_from)
@@ -858,7 +748,7 @@ namespace AhShitRim::Police
             if (a_unit == Wanted::Unit::Dragon) {
                 a_from = "far behind";
                 const auto spot = Wanted::SpawnSpot(Flat(feet), heading, 0, Wanted::kDragonDistance);
-                return Place(a_player, a_base, RE::NiPoint3(spot.x, spot.y, feet.z + 1500.0f), false, true);
+                return Spawner::Place(a_player, a_base, RE::NiPoint3(spot.x, spot.y, feet.z + 1500.0f), false, true, feet.z);
             }
             Spot barracks;
             if (!Wanted::OpenWorldOnly(a_unit) && state.spawnTries % 2 == 0 && BarracksSpot(*state.hold, barracks) && barracks.world == a_player->GetWorldspace() &&
@@ -866,17 +756,11 @@ namespace AhShitRim::Police
                 !Wanted::InView(Wanted::CameraOf(Flat(feet), heading), heading, Flat(barracks.position))) {
                 state.spawnTries++;
                 a_from = "the barracks";
-                return Place(a_player, a_base, barracks.position, false, true);
+                return Spawner::Place(a_player, a_base, barracks.position, false, true, feet.z);
             }
-            for (int i = 0; i < kSpawnTries; ++i) {
-                const auto spot = Wanted::SpawnSpot(Flat(feet), heading, state.spawnTries++);
-                if (Wanted::InView(Wanted::CameraOf(Flat(feet), heading), heading, spot)) {
-                    continue;
-                }
-                if (auto* ref = Place(a_player, a_base, RE::NiPoint3(spot.x, spot.y, feet.z + 50.0f), true, false)) {
-                    a_from = "round CJ";
-                    return ref;
-                }
+            if (auto* ref = Spawner::PlaceRound(a_player, a_base, feet, heading, state.spawnTries)) {
+                a_from = "round CJ";
+                return ref;
             }
             return nullptr;
         }
@@ -920,7 +804,7 @@ namespace AhShitRim::Police
         bool Spawn(RE::PlayerCharacter* a_player, Wanted::Unit a_unit)
         {
             auto* base = BaseFor(a_player, a_unit);
-            if (base && !Wanted::Spawnable(base->GetFormID(), Unique(base))) {
+            if (base && !Wanted::Spawnable(base->GetFormID(), Spawner::Unique(base))) {
                 SKSE::log::warn("police: {:08X} for a {} is a runtime or unique base: never spawned, the hold's guard instead", base->GetFormID(),
                     Wanted::NameOf(a_unit));
                 base = GuardBase(a_player);
@@ -1536,7 +1420,7 @@ namespace AhShitRim::Police
             for (const auto& actor : found) {
                 SKSE::log::info("police: {:08X} '{}' is a copy left in the save, made from runtime base {:08X}: taken out", actor->GetFormID(), actor->GetName(),
                     actor->extraList.GetByType<RE::ExtraLeveledCreature>() ? actor->extraList.GetByType<RE::ExtraLeveledCreature>()->originalBase->GetFormID() : 0);
-                Unlink(actor.get());
+                Spawner::Unlink(actor.get());
                 Leaving leaving;
                 leaving.actor = actor->CreateRefHandle();
                 leaving.purge = true;
@@ -1577,6 +1461,7 @@ namespace AhShitRim::Police
             }
             Unbind(false);
             SweepLeaving();
+            Spawner::Sweep();
         }
 
     }
@@ -1640,7 +1525,8 @@ namespace AhShitRim::Police
 
     bool QuickAllowed(bool a_pressed)
     {
-        const int alive = static_cast<int>(std::count_if(state.spawned.begin(), state.spawned.end(), [](const Spawned& a_s) {
+        // Ours and the turf's attackers (Turf.cpp): Skyrim's load clears the world with either mid-fight in it.
+        const int alive = Turf::Attackers() + static_cast<int>(std::count_if(state.spawned.begin(), state.spawned.end(), [](const Spawned& a_s) {
             auto ref = a_s.actor.get();
             auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
             return actor && !actor->IsDead();
@@ -1714,6 +1600,7 @@ namespace AhShitRim::Police
         state.rejoin.Reset();
         state.spawned.clear();  // the save's own references now
         state.leaving.clear();
+        Spawner::Reset();
         state.director.Reset();
         state.settle = kSettle;
         state.clearOut = false;

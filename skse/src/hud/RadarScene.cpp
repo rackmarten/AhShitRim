@@ -1,5 +1,6 @@
 #include "hud/RadarScene.h"
 
+#include "player/Turf.h"
 #include "shop.h"
 
 namespace AhShitRim::RadarScene
@@ -171,6 +172,13 @@ namespace AhShitRim::RadarScene
             const auto ref = handle.get();
             if (const auto where = Locate(ref.get(), &target->teleportPath, here)) {
                 Add(a_out, Radar::Kind::Quest, *where);
+            }
+        }
+
+        // The place Grove Street's turf is under attack at: a destination blip, as a quest's.
+        if (a_out.mapped) {
+            if (const auto attacked = Turf::Attacked()) {
+                Add(a_out, Radar::Kind::Quest, attacked->at);
             }
         }
 

@@ -3635,12 +3635,15 @@ namespace AhShitRim::TestKit
 
             // Grove Street's turf (player/Turf.h): what it holds, one place in detail, taking a place or letting it all go.
             // scenarios/turf.json drives it.
-            SkseTestKit::AddCommand("asr.turf", "[location] [take=<bool>] [clear=<bool>] [days=<n>] [fresh=<bool>]",
+            SkseTestKit::AddCommand("asr.turf", "[location] [take=<bool>] [attack=<bool>] [clear=<bool>] [days=<n>] [hours=<n>] [fresh=<bool>]",
                 "Grove Street's turf: how many places there are to take, the zones and places held, and the help box's text. With a "
                 "location (its name, a form id, or here: the player's) that place too: its zone, map marker, cleared, held, NeverResets "
                 "on all its encounter zones, whose it was, and the living and dead actors in the player's cell. take=true takes it as if CJ "
-                "had cleared it, clear=true lets every zone go first, days= moves Skyrim's clock that many days on, fresh=true has the crew's spots "
-                "fill in view for 3 s (as after a handover). With homies, the crew's homies made (standing and following)",
+                "had cleared it, attack=true starts a counter-attack on its zone (it has to be held) as the clock would, clear=true lets every zone "
+                "go first, days= and hours= move Skyrim's clock that long on (the attack clock runs on it while CJ has the player), fresh=true has "
+                "the crew's spots fill in view for 3 s (as after a handover). With homies, the crew's homies made (standing and following), and "
+                "attack: the counter-attack on now (its place, zone, game hours left, whether CJ is near enough for the waves, how many of "
+                "how many came and how many of them stand), the hours to the next one and the zone attacked last",
                 [](Call& a_call) -> Json {
                     if (a_call.Flag("clear", false)) {
                         Turf::DebugClear();
@@ -3649,15 +3652,18 @@ namespace AhShitRim::TestKit
                         Homies::DebugFresh();
                     }
                     auto* calendar = RE::Calendar::GetSingleton();
-                    if (a_call.Has("days")) {
+                    if (a_call.Has("days") || a_call.Has("hours")) {
                         if (!calendar || !calendar->gameDaysPassed) {
                             throw Error("no calendar yet");
                         }
-                        const double days = a_call.Number("days");
+                        const double days = (a_call.Has("days") ? a_call.Number("days") : 0.0) + (a_call.Has("hours") ? a_call.Number("hours") / 24.0 : 0.0);
                         if (days <= 0.0 || days > 400.0) {
-                            throw Error("days goes from just over 0 to 400");
+                            throw Error("days and hours together go from just over 0 to 400 days");
                         }
-                        calendar->gameDaysPassed->value += static_cast<float>(days);
+                        // Skyrim works the days passed out of its own running total (rawDaysPassed) every frame, so a jump has to
+                        // move that and nothing else: with the days passed or the hour moved too it was counted twice, or taken back
+                        // over midnight. The hour of day stays where it was (the days passed move, as a wait's would).
+                        calendar->rawDaysPassed += static_cast<float>(days);
                     }
                     const auto describe = [](const Turf::DebugPlace& a_place) {
                         JsonArray bases;
@@ -3702,6 +3708,11 @@ namespace AhShitRim::TestKit
                             out["taken"] = taken == Turf::Taken::Zone ? "zone" : taken == Turf::Taken::Place ? "place" : "already";
                             Turf::DebugFind(location->GetFormID(), place);
                         }
+                        if (a_call.Flag("attack", false)) {
+                            if (!Turf::DebugStartAttack(location->GetFormID())) {
+                                throw Error(std::format("{} isn't held: take it first", place.name));
+                            }
+                        }
                         out["place"] = describe(place);
                         int   alive = 0, dead = 0;
                         auto* cell = player ? player->GetParentCell() : nullptr;
@@ -3730,6 +3741,15 @@ namespace AhShitRim::TestKit
                     out["zones"] = static_cast<int>(zones.size());
                     out["held"] = std::move(held);
                     out["squares"] = static_cast<int>(Turf::Squares().size());
+                    const auto squares = Turf::Squares();
+                    out["attackedSquares"] = static_cast<int>(std::ranges::count_if(squares, [](const Turf::Square& a_square) { return a_square.attacked; }));
+                    const auto attack = Turf::DebugAttackNow();
+                    out["attack"] = JsonObject{ { "on", attack.on }, { "location", SkseTestKit::FormId(attack.location) }, { "name", attack.name },
+                        { "zone", JsonArray{ attack.zone.x, attack.zone.y } }, { "hoursLeft", Round(attack.hoursLeft) },
+                        { "hoursToNext", Round(attack.hoursToNext) }, { "fighting", attack.fighting }, { "waves", attack.waves },
+                        { "launched", attack.launched }, { "alive", attack.alive }, { "toBring", attack.toBring }, { "made", attack.made },
+                        { "last", attack.hasLast ? Json(JsonArray{ attack.last.x, attack.last.y }) : Json() },
+                        { "blip", Turf::Attacked() ? Json(Turf::Attacked()->name) : Json() } };
                     out["homies"] = Homies::DebugCount(false);
                     out["help"] = SaHud::DebugHelp();
                     out["daysPassed"] = calendar ? Json(calendar->GetDaysPassed()) : Json(nullptr);

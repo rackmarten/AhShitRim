@@ -333,6 +333,12 @@ namespace AhShitRim::Radar
     // alpha DrawRadarGangOverlay gives a zone, so it shows through over the map.
     inline constexpr Colour kGroveTurf{ 70, 200, 0, 120 };
 
+    // A zone under counter-attack blinks between Grove Street green and the rivals' red (a gang war's flashing zone), a
+    // half second each.
+    inline constexpr Colour  kAttackedTurf{ 220, 40, 40, 120 };
+    inline constexpr double  kBlinkSeconds = 0.5;
+    inline bool              BlinkOn(double a_seconds) { return std::fmod(a_seconds < 0.0 ? 0.0 : a_seconds, 2.0 * kBlinkSeconds) < kBlinkSeconds; }
+
     // A rectangle of the world (west, south, east and north edges, in units) as DrawAreaOnRadar lays it: turned into
     // radar space, cut to the circle's rim (the same a_slices straight pieces the map is) and filled as quads fanning
     // from its first corner, on the screen. Nothing when it's all out of reach.

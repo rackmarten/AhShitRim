@@ -103,7 +103,7 @@ TEST_CASE("turf: one clear takes the whole zone, more in it add places, not zone
     REQUIRE(record.zones.size() == 1);
     CHECK(record.zones[0].taker == kEmbershard);
     CHECK(record.zones[0].since == 10.5f);
-    CHECK(record.zones[0].attackAt == 0.0f);
+    CHECK_FALSE(record.clock.attack.on);
     CHECK(Turf::Holds(record, kEmbershard));
     CHECK(Turf::HeldAt(record, { 0, -2 }) == &record.zones[0]);
     CHECK(Turf::HeldAt(record, { 0, -1 }) == nullptr);
@@ -131,7 +131,10 @@ TEST_CASE("turf: the co-save record round trips and refuses a damaged one")
     Turf::Take(record, { 0, -2 }, { kEmbershard, { 0x00039CFC, 0x0003DF16 } }, 10.5f);
     Turf::Take(record, { 0, -2 }, { 0x00019188, {} }, 12.0f);
     Turf::Take(record, { -3, 1 }, { 0x0001A2B3, { 0x00055936 } }, 20.25f);
-    record.zones[1].attackAt = 27.0f;
+    record.clock.wait = 1.25f;
+    record.clock.hasLast = true;
+    record.clock.last = { 0, -2 };
+    record.clock.attack = { true, { -3, 1 }, 0.375f };
 
     const auto bytes = Turf::Write(record);
     Turf::Record back;
@@ -145,7 +148,12 @@ TEST_CASE("turf: the co-save record round trips and refuses a damaged one")
     CHECK(back.zones[0].places[1].location == 0x00019188);
     CHECK(back.zones[0].places[1].bases.empty());
     CHECK(back.zones[1].zone == Turf::Zone{ -3, 1 });
-    CHECK(back.zones[1].attackAt == 27.0f);
+    CHECK(back.clock.wait == 1.25f);
+    CHECK(back.clock.hasLast);
+    CHECK(back.clock.last == Turf::Zone{ 0, -2 });
+    CHECK(back.clock.attack.on);
+    CHECK(back.clock.attack.zone == Turf::Zone{ -3, 1 });
+    CHECK(back.clock.attack.left == 0.375f);
 
     Turf::Record empty;
     const auto none = Turf::Write(empty);
@@ -160,6 +168,213 @@ TEST_CASE("turf: the co-save record round trips and refuses a damaged one")
     CHECK_FALSE(Turf::Read(Turf::kVersion + 1, bytes.data(), bytes.size(), back));  // too new
     std::vector<std::uint8_t> huge = { 0xFF, 0xFF, 0xFF, 0x7F };
     CHECK_FALSE(Turf::Read(Turf::kVersion, huge.data(), huge.size(), back));
+}
+
+TEST_CASE("turf: a version 1 record reads, with a clock that starts afresh; a damaged clock is held to the rules")
+{
+    // Version 1: one zone (0,-2) with its taker, since, the unused attackAt, one place with one base.
+    std::vector<std::uint8_t> v1;
+    const auto                put = [&](const auto& a_value) {
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(&a_value);
+        v1.insert(v1.end(), bytes, bytes + sizeof(a_value));
+    };
+    put(std::uint32_t{ 1 });
+    put(std::int32_t{ 0 });
+    put(std::int32_t{ -2 });
+    put(kEmbershard);
+    put(10.5f);
+    put(27.0f);
+    put(std::uint32_t{ 1 });
+    put(kEmbershard);
+    put(std::uint32_t{ 1 });
+    put(std::uint32_t{ 0x00039CFC });
+    Turf::Record back;
+    REQUIRE(Turf::Read(1, v1.data(), v1.size(), back));
+    REQUIRE(back.zones.size() == 1);
+    CHECK(back.zones[0].zone == Turf::Zone{ 0, -2 });
+    CHECK(back.zones[0].since == 10.5f);
+    CHECK(back.zones[0].places[0].bases == std::vector<std::uint32_t>{ 0x00039CFC });
+    CHECK(back.clock.wait < 0.0f);
+    CHECK_FALSE(back.clock.attack.on);
+    CHECK_FALSE(Turf::Read(2, v1.data(), v1.size(), back));  // read as version 2 it has no clock: cut short
+
+    Turf::Record record;
+    Turf::Take(record, { 0, 0 }, { kEmbershard, {} }, 1.0f);
+    record.clock.wait = 1.0e30f;
+    record.clock.attack = { true, { 0, 0 }, 99.0f };
+    auto bytes = Turf::Write(record);
+    REQUIRE(Turf::Read(Turf::kVersion, bytes.data(), bytes.size(), back));
+    CHECK(back.clock.wait == 30.0f);
+    CHECK(back.clock.attack.left == Turf::kDeadlineDays);
+    record.clock.wait = NAN;
+    record.clock.attack.left = NAN;
+    bytes = Turf::Write(record);
+    REQUIRE(Turf::Read(Turf::kVersion, bytes.data(), bytes.size(), back));
+    CHECK(back.clock.wait == -1.0f);
+    CHECK_FALSE(back.clock.attack.on);
+}
+
+TEST_CASE("turf: the wait for an attack averages 2 days at 3 zones, 1 at 10 or more, and is never under 12 hours")
+{
+    CHECK(Turf::MeanWaitDays(0) == 0.0f);  // no attacks before 3 zones
+    CHECK(Turf::MeanWaitDays(2) == 0.0f);
+    CHECK(Turf::MeanWaitDays(3) == doctest::Approx(2.0f));
+    CHECK(Turf::MeanWaitDays(10) == doctest::Approx(1.0f));
+    CHECK(Turf::MeanWaitDays(20) == doctest::Approx(1.0f));  // flat from 10 on
+    CHECK(Turf::MeanWaitDays(53) == doctest::Approx(1.0f));
+    CHECK(Turf::MeanWaitDays(6) == doctest::Approx(2.0f - 3.0f / 7.0f));  // a line between
+
+    for (const int zones : { 3, 5, 10, 20 }) {
+        CHECK(Turf::WaitDays(zones, 0.0f) == doctest::Approx(Turf::kWaitMinDays));  // never under 12 hours
+        float sum = 0.0f;
+        constexpr int steps = 1001;
+        for (int i = 0; i < steps; ++i) {
+            const float wait = Turf::WaitDays(zones, static_cast<float>(i) / (steps - 1));
+            CHECK(wait >= Turf::kWaitMinDays - 1.0e-5f);
+            sum += wait;
+        }
+        CHECK(sum / steps == doctest::Approx(Turf::MeanWaitDays(zones)).epsilon(0.001));  // a roll spread evenly averages the mean
+    }
+    CHECK(Turf::WaitDays(3, 1.0f) == doctest::Approx(3.5f));
+    CHECK(Turf::WaitDays(20, 1.0f) == doctest::Approx(1.5f));
+    CHECK(Turf::WaitDays(20, -3.0f) == doctest::Approx(Turf::kWaitMinDays));  // a roll outside 0..1 is held to it
+    CHECK(Turf::kWaitMinDays == 0.5f);  // 12 game hours
+    CHECK(Turf::kDeadlineDays == 0.5f);
+}
+
+TEST_CASE("turf: the next wave comes once the last is down, 2 waves plus 1 per 10 zones, at most 5, of 3 to 5")
+{
+    CHECK(Turf::Waves(3) == 2);
+    CHECK(Turf::Waves(9) == 2);
+    CHECK(Turf::Waves(10) == 3);
+    CHECK(Turf::Waves(20) == 4);
+    CHECK(Turf::Waves(30) == 5);
+    CHECK(Turf::Waves(53) == 5);  // as many as San Andreas has: never more than 5
+    CHECK(Turf::WaveSize(0.0f) == 3);
+    CHECK(Turf::WaveSize(0.5f) == 4);
+    CHECK(Turf::WaveSize(0.999f) == 5);
+    CHECK(Turf::WaveSize(1.0f) == 5);
+    CHECK(Turf::WaveSize(-1.0f) == 3);
+
+    CHECK(Turf::NextWave(0, 2, 0) == Turf::Next::Launch);  // none yet: the first
+    CHECK(Turf::NextWave(1, 2, 3) == Turf::Next::Hold);    // three of it still up
+    CHECK(Turf::NextWave(1, 2, 1) == Turf::Next::Hold);
+    CHECK(Turf::NextWave(1, 2, 0) == Turf::Next::Launch);  // the last is down: the next
+    CHECK(Turf::NextWave(2, 2, 2) == Turf::Next::Hold);
+    CHECK(Turf::NextWave(2, 2, 0) == Turf::Next::Defended);  // all of them came and fell
+
+    // 200 m to start, 400 m to give up, as the wave stands.
+    CHECK(Turf::InRange(false, 199.0f * Pose::kUnitsPerMeter));
+    CHECK_FALSE(Turf::InRange(false, 201.0f * Pose::kUnitsPerMeter));
+    CHECK(Turf::InRange(true, 399.0f * Pose::kUnitsPerMeter));
+    CHECK_FALSE(Turf::InRange(true, 401.0f * Pose::kUnitsPerMeter));
+}
+
+namespace
+{
+    Turf::Record Holding(int a_zones)
+    {
+        Turf::Record record;
+        for (int i = 0; i < a_zones; ++i) {
+            Turf::Take(record, { i, 0 }, { 0x00020000u + static_cast<std::uint32_t>(i), { 0x00039CFC } }, 1.0f);
+        }
+        return record;
+    }
+}
+
+TEST_CASE("turf: no attack under 3 zones; then a wait, then one on a held zone but the one attacked last")
+{
+    auto two = Holding(2);
+    for (int i = 0; i < 100; ++i) {
+        CHECK(Turf::Tick(two, 1.0f, {}).step == Turf::Step::None);  // days pass, nothing comes
+    }
+    CHECK(two.clock.wait < 0.0f);
+
+    auto record = Holding(3);
+    CHECK(Turf::Tick(record, 0.0f, { 0.0f, 0.0f }).step == Turf::Step::None);  // the wait is drawn: the minimum, 12 hours
+    CHECK(record.clock.wait == doctest::Approx(Turf::kWaitMinDays));
+    CHECK(Turf::Tick(record, 0.4f, { 0.0f, 0.0f }).step == Turf::Step::None);
+    const auto start = Turf::Tick(record, 0.2f, { 0.0f, 0.0f });  // 12 hours gone
+    CHECK(start.step == Turf::Step::Started);
+    CHECK(start.zone == Turf::Zone{ 0, 0 });
+    CHECK(record.clock.attack.on);
+    CHECK(record.clock.attack.left == Turf::kDeadlineDays);
+    CHECK(record.clock.hasLast);
+    CHECK(record.clock.last == Turf::Zone{ 0, 0 });
+    CHECK(record.clock.wait < 0.0f);
+
+    // One at a time: while it's on, no other starts, however long it takes.
+    CHECK(Turf::Tick(record, 0.1f, {}).step == Turf::Step::None);
+    CHECK(record.clock.attack.zone == Turf::Zone{ 0, 0 });
+
+    // Beaten: the next wait is drawn afresh, and the next attack is never on the one just attacked.
+    Turf::Defend(record);
+    CHECK_FALSE(record.clock.attack.on);
+    CHECK(Turf::Tick(record, 0.0f, { 0.0f, 0.0f }).step == Turf::Step::None);
+    const auto second = Turf::Tick(record, Turf::kWaitMinDays, { 0.0f, 0.0f });  // the lowest pick again
+    REQUIRE(second.step == Turf::Step::Started);
+    CHECK(second.zone == Turf::Zone{ 1, 0 });  // not 0,0 again
+
+    // Whatever the roll, never the last one.
+    for (int i = 0; i < 20; ++i) {
+        const float roll = static_cast<float>(i) / 19.0f;
+        const auto  pick = Turf::PickZone(record, roll);
+        REQUIRE(pick);
+        CHECK_FALSE(*pick == record.clock.last);
+    }
+    CHECK(Turf::PickZone(Holding(1), 0.5f)->x == 0);  // a lone zone is all there is (never reached: 3 are held)
+    Turf::Record none;
+    CHECK_FALSE(Turf::PickZone(none, 0.5f));
+}
+
+TEST_CASE("turf: an attack not beaten by its deadline loses the zone, with what it held, and can be taken again")
+{
+    auto record = Holding(3);
+    Turf::Tick(record, 0.0f, { 0.0f, 0.5f });
+    REQUIRE(Turf::Tick(record, 1.0f, { 0.0f, 0.5f }).step == Turf::Step::Started);
+    const auto zone = record.clock.attack.zone;
+
+    // 11 game hours: still on. 12: lost.
+    CHECK(Turf::Tick(record, 11.0f / 24.0f, {}).step == Turf::Step::None);
+    CHECK(record.clock.attack.on);
+    const auto lost = Turf::Tick(record, 1.01f / 24.0f, {});
+    REQUIRE(lost.step == Turf::Step::Lost);
+    CHECK(lost.zone == zone);
+    CHECK_FALSE(record.clock.attack.on);
+
+    const auto held = Turf::Lose(record, lost.zone);
+    REQUIRE(held);
+    CHECK(held->zone == zone);
+    CHECK(held->places.size() == 1);
+    CHECK(held->places[0].bases == std::vector<std::uint32_t>{ 0x00039CFC });  // its homies and no reset, for the caller to undo
+    CHECK(record.zones.size() == 2);
+    CHECK(Turf::HeldAt(record, zone) == nullptr);
+    CHECK_FALSE(Turf::Holds(record, held->places[0].location));
+    CHECK_FALSE(Turf::Lose(record, zone));  // nothing twice
+
+    // Clearing it again takes it back.
+    CHECK(Turf::Take(record, zone, held->places[0], 5.0f) == Turf::Taken::Zone);
+    CHECK(record.zones.size() == 3);
+
+    // A big jump of game time (waiting, fast travel) past the deadline loses it in one tick.
+    auto again = Holding(4);
+    Turf::Tick(again, 0.0f, {});
+    REQUIRE(Turf::Tick(again, 5.0f, {}).step == Turf::Step::Started);
+    CHECK(Turf::Tick(again, 13.0f / 24.0f, {}).step == Turf::Step::Lost);
+
+    // Losing the zone some other way (the kit lets it all go) ends the attack with no loss to report.
+    auto gone = Holding(3);
+    Turf::Tick(gone, 0.0f, {});
+    REQUIRE(Turf::Tick(gone, 5.0f, {}).step == Turf::Step::Started);
+    Turf::Lose(gone, gone.clock.attack.zone);
+    CHECK_FALSE(gone.clock.attack.on);
+    CHECK(Turf::Tick(gone, 1.0f, {}).step == Turf::Step::None);
+
+    // The debug wait replaces the curve's.
+    auto debug = Holding(3);
+    Turf::Tick(debug, 0.0f, {}, 0.01f);
+    CHECK(debug.clock.wait == doctest::Approx(0.01f));
+    CHECK(Turf::Tick(debug, 0.02f, {}, 0.01f).step == Turf::Step::Started);
 }
 
 TEST_CASE("turf: a held zone on the radar is its square cut to the circle")

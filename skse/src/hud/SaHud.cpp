@@ -19,6 +19,7 @@
 #include "weapons.h"
 
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -322,8 +323,11 @@ namespace AhShitRim::SaHud
             }
             // Grove Street's turf over the map, as San Andreas's gang overlay: only Tamriel has zones.
             if (scene.mapped && radar.mapWorld == Turf::kTamriel) {
+                const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
                 for (const auto& square : Turf::Squares()) {
-                    for (const auto& polygon : Radar::AreaOnRadar(screen, view, square.left, square.bottom, square.right, square.top, Radar::kGroveTurf)) {
+                    // The zone under attack blinks between Grove Street's green and the rivals' red.
+                    const auto colour = square.attacked && !Radar::BlinkOn(seconds) ? Radar::kAttackedTurf : Radar::kGroveTurf;
+                    for (const auto& polygon : Radar::AreaOnRadar(screen, view, square.left, square.bottom, square.right, square.top, colour)) {
                         a_frame.Fill(polygon);
                     }
                 }

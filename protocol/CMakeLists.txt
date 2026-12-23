@@ -98,6 +98,7 @@ add_executable(protocol_tests
     tests/cpp/test_ride.cpp
     tests/cpp/test_tracks.cpp
     tests/cpp/test_crew.cpp
+    tests/cpp/test_spawner.cpp
     tests/cpp/test_turf.cpp
     tests/cpp/test_territory_map.cpp
     tests/cpp/test_passengers.cpp

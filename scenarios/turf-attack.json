@@ -1,0 +1,72 @@
+// Grove Street's counter-attacks (docs/DESIGN.md, Grove Street crew, "Counter-attacks"). Three zones held (Embershard
+// Mine, Lost Valley Redoubt and Graywinter Watch, taken by the kit), the clock draws its first wait (12 hours to 3.5 days), then:
+//
+//  - an attack on Embershard Mine's zone: the help box says so, the zone is flagged as attacked (it blinks on the radar)
+//    and the place has its blip; CJ at the mine's map marker is within 200 m, so the first wave comes in (3 to 5 of the
+//    mine's old owners, out of view); killall, the second comes once the first is down, killall, and "Turf defended."
+//    ends the attack with the zone still held.
+//  - a second attack, on Lost Valley Redoubt's zone, that CJ never goes near: saved and loaded it's still on with its time
+//    left, and 13 game hours later (`asr.turf hours=13`) "Grove Street lost Lost Valley Redoubt.": the zone is gone, its place
+//    isn't held, cleared or kept from resetting any more, and the other two zones are still Grove Street's.
+//
+// Run it from a fresh session (it switches god mode on and off with tgm, which a run that failed halfway leaves on).
+// Cell changes sometimes crash Skyrim in its own code: run it again on an exit 2.
+// scripts/skytest.ps1 run scenarios/turf-attack.json (scenarios/README.md). It saves a TurfAttackTest save in Skyrim's Saves folder.
+{
+  "name": "turf-attack",
+  "steps": [
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "no turf yet", "cmd": "asr.turf", "clear": true, "expect": ["zones == 0", "squares == 0", "attack.on == false", "attack.hoursToNext < 0"] },
+    { "label": "nothing kills the player", "cmd": "console", "command": "tgm" },
+
+    { "label": "Embershard Mine taken", "cmd": "asr.turf", "location": "0x000B712C", "take": true, "expect": ["place.held == true", "zones == 1"] },
+    { "label": "two zones: no attack is waited for yet", "cmd": "asr.turf", "location": "Lost Valley Redoubt", "take": true, "expect": ["place.held == true", "zones == 2", "attack.hoursToNext < 0"] },
+    { "label": "three zones held", "cmd": "asr.turf", "location": "Graywinter Watch", "take": true, "expect": ["place.held == true", "zones == 3", "squares == 3", "attackedSquares == 0"] },
+
+    { "label": "out to the mine's map marker", "cmd": "console", "command": "player.moveto 000B6CDF" },
+    { "cmd": "wait", "seconds": 12 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "label": "noon", "cmd": "scene", "presets": "day clear" },
+    { "label": "CJ takes it", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "the clock runs with CJ: a first wait of 12 hours to 3.5 days, nothing attacked", "cmd": "asr.turf",
+      "expect": ["attack.on == false", "attack.hoursToNext >= 12", "attack.hoursToNext <= 84", "attackedSquares == 0"] },
+
+    { "label": "an attack on the mine's zone", "cmd": "asr.turf", "location": "0x000B712C", "attack": true,
+      "expect": ["attack.on == true", "attack.name == Embershard", "attack.hoursLeft >= 11.9", "attack.hoursLeft <= 12",
+                 "help contains is under attack!", "attackedSquares == 1", "attack.blip == Embershard", "attack.waves == 2", "zones == 3"] },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "CJ is within 200 m: the first wave is on its way", "cmd": "asr.turf", "expect": ["attack.fighting == true", "attack.launched == 1"] },
+    { "cmd": "wait", "seconds": 20 },
+    { "label": "3 to 5 of the mine's old owners came in", "cmd": "asr.turf", "expect": ["attack.made >= 3", "attack.made <= 5", "attack.alive >= 1", "attack.launched == 1"] },
+    { "label": "the wave, in game", "cmd": "screenshot", "name": "turf-attack-wave", "hud": true, "settle": 1 },
+
+    { "label": "the first wave down", "cmd": "console", "command": "killall" },
+    { "cmd": "wait", "seconds": 12 },
+    { "label": "the second wave comes once the first is down", "cmd": "asr.turf", "expect": ["attack.on == true", "attack.launched == 2", "attack.made >= 6"] },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "the second wave down", "cmd": "console", "command": "killall" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "Turf defended: the attack is over, the zone is still ours, nobody stands", "cmd": "asr.turf",
+      "expect": ["help contains Turf defended.", "attack.on == false", "attackedSquares == 0", "attack.blip missing", "attack.alive == 0", "zones == 3",
+                 "attack.hoursToNext >= 12", "attack.last.0 == 0", "attack.last.1 == -2"] },
+
+    { "label": "a second attack, on Lost Valley Redoubt's zone, far from CJ", "cmd": "asr.turf", "location": "Lost Valley Redoubt", "attack": true,
+      "expect": ["attack.on == true", "attack.name == Lost Valley Redoubt", "attack.fighting == false", "attackedSquares == 1", "attack.hoursLeft >= 11.9"] },
+    { "label": "saved", "cmd": "console", "command": "save TurfAttackTest" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "loaded", "cmd": "asr.load", "save": "TurfAttackTest", "scenario": "idle" },
+    { "label": "CJ has the player again", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "the attack survived the load, with its time left", "cmd": "asr.turf",
+      "expect": ["attack.on == true", "attack.name == Lost Valley Redoubt", "attack.hoursLeft > 11", "attack.hoursLeft <= 12", "zones == 3", "attackedSquares == 1"] },
+
+    { "label": "13 game hours go by", "cmd": "asr.turf", "hours": 13 },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "Grove Street lost Lost Valley Redoubt: two zones left, no attack, the help says so", "cmd": "asr.turf", "location": "Lost Valley Redoubt",
+      "expect": ["help contains Grove Street lost Lost Valley Redoubt.", "attack.on == false", "attackedSquares == 0", "zones == 2", "squares == 2",
+                 "place.held == false", "place.cleared == false", "place.neverResets == false"] },
+    { "label": "the others are still held, with NeverResets", "cmd": "asr.turf", "location": "0x000B712C", "expect": ["place.held == true", "place.neverResets == true", "zones == 2"] },
+    { "label": "mortal again", "cmd": "console", "command": "tgm" }
+  ]
+}
