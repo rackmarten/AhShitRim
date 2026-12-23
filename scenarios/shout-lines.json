@@ -26,12 +26,12 @@
     { "cmd": "console", "command": "player.addshout 13E07" },
     { "label": "equipped as the power", "cmd": "asr.equipshout", "form": "13E07", "expect": "equipped == true" },
     { "label": "CJ takes it", "cmd": "asr.cj", "expect": "cj == true" },
-    { "label": "San Andreas builds CJ's ground", "cmd": "wait", "seconds": 3 },
+    { "label": "San Andreas builds CJ's ground, and an earlier scenario's shout cools down (Whirlwind Sprint, 20 s)", "cmd": "wait", "seconds": 22 },
 
     { "label": "the first shout: Z tapped, one word", "cmd": "asr.keyhold", "key": "z", "seconds": 0.3 },
     { "cmd": "wait", "seconds": 3 },
     { "label": "Skyrim's log: the shout was let out, in the table", "cmd": "log", "lines": 200, "match": "thuum: Unrelenting Force with \\d words? \\(unrelenting-force\\)", "expect": "lines.length >= 1" },
-    { "label": "the 1-word cooldown (15 s) over; the console has no command to end it", "cmd": "wait", "seconds": 16 },
+    { "label": "the cooldown over (15 s for one word, 20 s for the two a tap sometimes gives); the console has no command to end it", "cmd": "wait", "seconds": 22 },
 
     { "label": "the second shout: Z held 1.5 s, all three words", "cmd": "asr.keyhold", "key": "z", "seconds": 1.5 },
     { "cmd": "wait", "seconds": 3 },
