@@ -116,6 +116,13 @@ namespace AhShitRim::PlayerSync
     // where it stands.
     void TakeOverInVehicle(std::uint16_t a_model);
 
+    // The \ menu's vehicle: asks San Andreas for model a_model in front of CJ, a plane flying (a_airborne), as typing its name does.
+    // Why it can't, or nothing.
+    std::string MenuSpawn(std::uint16_t a_model, bool a_airborne);
+
+    // Asks San Andreas to tune the vehicle CJ drives (Protocol::kTune*, v41): the \ menu's and the test kit's way.
+    void RequestTune(std::uint8_t a_kind, std::uint8_t a_arg0, std::uint8_t a_arg1 = 0);
+
     // The test kit (debug): asks San Andreas for a vehicle of model a_model in front of CJ, as typing its name does. Why
     // it can't, or nothing.
     std::string DebugSpawn(std::uint16_t a_model);

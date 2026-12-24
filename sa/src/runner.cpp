@@ -19,6 +19,7 @@
 #include "model_sender.h"
 #include "pose.h"
 #include "scenes.h"
+#include "tuning.h"
 #include "vitals.h"
 #include "vehicle_kinds.h"
 #include "vehicles.h"
@@ -118,6 +119,7 @@ namespace AhShitRim::Runner
             double        mouseY = 0.0;
             bool          haveSpawn = false;  // spawnCount was read once: a change after that is a request
             std::uint16_t spawnCount = 0;
+            std::uint8_t  tuneCount = 0;  // v41: the same for a tuning request
             bool          carPending = false;  // a loaded save's car waits for the ground
             Vehicles::Restoration car;
             int           carReadyFrames = 0;
@@ -336,6 +338,7 @@ namespace AhShitRim::Runner
             auto pose = Pose::ToPlayerState(sa, ++state.frame, state.handover);
             if (vehicle) {
                 pose.flags |= Protocol::kPlayerInVehicle;
+                Tuning::Fill(const_cast<CVehicle*>(vehicle), pose);
             }
             if (GettingInOrOut(a_ped)) {
                 pose.flags |= Protocol::kPlayerGettingInOut;
@@ -396,6 +399,12 @@ namespace AhShitRim::Runner
                 }
             }
             state.spawnCount = a_input.spawnCount;
+            // A tuning request (v41): the first value read only seeds the count, as the spawn's does.
+            if (state.haveSpawn && a_input.tuneCount != state.tuneCount && owned) {
+                Tuning::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);
+            }
+            state.tuneCount = a_input.tuneCount;
+            Tuning::Update();
             state.haveSpawn = true;
             Audio::OnInput(a_input, Audio::HasRadio(Vehicles::Driven(a_ped)));
             const bool following = Scenes::OnInput(a_ped, a_input, owned);
@@ -464,6 +473,7 @@ namespace AhShitRim::Runner
                 input = {};  // link down: Skyrim has the player back, nothing is paused
                 input.handover = state.handover;
                 input.spawnCount = state.spawnCount;
+                input.tuneCount = state.tuneCount;
                 input.radioNext = state.lastInput.radioNext;  // the wheel's counts stand, so a link coming back isn't a flood of steps
                 input.radioPrev = state.lastInput.radioPrev;
                 if (ped) {

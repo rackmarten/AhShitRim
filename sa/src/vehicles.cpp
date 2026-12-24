@@ -39,6 +39,7 @@
 #include <CQuadBike.h>
 #include <CStats.h>
 #include <CStreaming.h>
+#include <CTxdStore.h>
 #include <CTaskSimpleCarSetPedInAsDriver.h>
 #include <CTaskSimplePlayerOnFoot.h>
 #include <CTimer.h>
@@ -64,6 +65,28 @@ namespace AhShitRim::Vehicles
 {
     namespace
     {
+        // The paint job's texture. San Andreas swaps it into the '#' materials only while it draws the car (SetupRender, then
+        // SetEditableMaterialsCB), and Build reads the model between draws, so Build does the same: the remap TXD is the one
+        // SetRemap asked for or the one the last draw took, kept in memory like the game does.
+        RwTexture* RemapTexture(const CVehicle* a_vehicle)
+        {
+            const int txd = a_vehicle->m_nRemapTxd >= 0 ? a_vehicle->m_nRemapTxd : a_vehicle->m_nPreviousRemapTxd;
+            if (txd < 0) {
+                return nullptr;
+            }
+            const int model = txd + 20000;  // a TXD's streaming id (TXDToModelId)
+            if (CStreaming::ms_aInfoForModel[model].m_nLoadState != 1) {
+                CStreaming::RequestModel(model, 0x2 | 0x8);
+                CStreaming::LoadAllRequestedModels(false);
+                if (CStreaming::ms_aInfoForModel[model].m_nLoadState != 1) {
+                    Log(std::format("vehicle: the paint job's texture dictionary {} did not load, Skyrim's copy keeps its stock paint", txd));
+                    return nullptr;
+                }
+            }
+            const auto* def = CTxdStore::ms_pTxdPool->GetAt(txd);
+            return def && def->m_pRwDictionary ? GetFirstTexture(def->m_pRwDictionary) : nullptr;
+        }
+
         constexpr float kGroundAbove = Vehicle::kMaxStep + 2.0f;  // ground samples start this far above CJ's feet...
         constexpr float kGroundBelow = Vehicle::kMaxStep + 1.0f;  // ... and look this far below them
         constexpr float kClearHeight = 0.8f;                       // the in-the-way lines run this far above the ground
@@ -324,6 +347,7 @@ namespace AhShitRim::Vehicles
                 Log(std::format("vehicle: the {} has no clump, nothing to draw in Skyrim", slot.name));
                 return false;
             }
+            RwTexture*             remap = RemapTexture(a_vehicle);
             std::vector<RpAtomic*> atomics;
             RpClumpForAllAtomics(
                 clump,
@@ -391,6 +415,9 @@ namespace AhShitRim::Vehicles
                 for (int m = 0; m < geometry->matList.numMaterials; m++) {
                     const RpMaterial*   material = geometry->matList.materials[m];
                     RwTexture*          texture = material->texture;
+                    if (remap && texture && texture->name[0] == '#') {
+                        texture = remap;  // as SetEditableMaterialsCB does while the game draws the car
+                    }
                     SkinBuild::Material out;
                     auto                rgb = Vehicle::MaterialColour({ material->color.red, material->color.green, material->color.blue },
                                  texture && texture == CVehicleModelInfo::ms_pLightsTexture, colours);
@@ -1235,6 +1262,16 @@ namespace AhShitRim::Vehicles
                 state.slots[i].model = 0;  // built again in its new colours
                 state.slots[i].failed = false;
                 Log(std::format("vehicle: the {} in slot {} resprayed {}/{}/{}/{} and mended", state.slots[i].name, i, colours[0], colours[1], colours[2], colours[3]));
+            }
+        }
+    }
+
+    void Rebuild(CVehicle* a_vehicle)
+    {
+        for (int i = 0; i < static_cast<int>(Protocol::kVehicleMax); i++) {
+            if (Live(i) == a_vehicle) {
+                state.slots[i].model = 0;  // built again as it is now
+                state.slots[i].failed = false;
             }
         }
     }

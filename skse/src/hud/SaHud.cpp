@@ -500,6 +500,13 @@ namespace AhShitRim::SaHud
                 const auto  colour = MenuRowColour(row.highlighted, row.available, row.owned);
                 a_frame.Text(HudLayout::MenuRow(i, false), row.name, colour);
                 a_frame.Text(HudLayout::MenuRow(i, true), row.price, colour);
+                if (row.hasSwatch) {
+                    // The colour itself in a small box, just left of the value, with a dark edge so a black one shows.
+                    const float x = kMenuX + 10.0f + kMenuNameWidth + kMenuPriceWidth - 52.0f;
+                    const float y = kMenuY + kMenuFirstRow + kMenuRowHeight * static_cast<float>(i) + 1.0f;
+                    a_frame.Box(Box(a_frame.screen, x - 1.0f, y - 1.0f, 18.0f, 12.0f, Edge::Start, Edge::Start), Colour{ 0, 0, 0, 255 });
+                    a_frame.Box(Box(a_frame.screen, x, y, 16.0f, 10.0f, Edge::Start, Edge::Start), Colour{ row.swatch[0], row.swatch[1], row.swatch[2], 255 });
+                }
             }
         }
 

@@ -29,6 +29,7 @@
 #include "player/AmmuNation.h"
 #include "player/Arms.h"
 #include "player/Chatter.h"
+#include "player/DebugMenu.h"
 #include "player/CheatCodes.h"
 #include "player/CombatBalance.h"
 #include "player/People.h"
@@ -127,7 +128,11 @@ namespace AhShitRim::PlayerSync
             bool           haveCameraOffset = false;
             bool           cameraAxes = false;      // the offset is only Skyrim's own axes (Camera::AxesOf)
             bool           cjLogged = false;      // logged the first frame CJ was drawn this handover
-            bool           shopActivate = false;  // E pressed while Ammu-Nation is open, for its next frame
+            bool           shopActivate = false;  // E pressed while Ammu-Nation or the \ menu is open, for its next frame
+            std::uint32_t  menuKey = Input::kDikBackslash;  // [Menu] Key: the \ menu's, a DirectInput scan code
+            bool           padChord = false;      // L3 and R3 held together: the pad's way to the menu
+            bool           menuWasOpen = false;   // the \ menu was open at the last Publish
+            std::uint32_t  menuGate = 0;          // buttons held when it closed: kept from San Andreas until let go (F that closes it must not get CJ out)
             Knock::Down    down;                  // the player knocked down (ragdolled) in Skyrim, and for how long
             Knock::Skeleton skeleton;             // its skeleton left behind in its ragdoll after it's up again
             Scene::CraftingWatch crafting;        // the player on a crafting station with no crafting menu
@@ -307,6 +312,9 @@ namespace AhShitRim::PlayerSync
             return ui && ui->GameIsPaused();
         }
 
+        // Ammu-Nation's menu or the \ menu has the keys: CJ stands still and the mouse doesn't turn his camera.
+        bool OwnMenuOpen() { return AmmuNation::IsOpen() || DebugMenu::IsOpen(); }
+
         // Where the player sits: the marker of the furniture it uses (Skyrim's process says which,
         // else the nearest), on the furniture's 3D. Its root goes there; its position can stay where
         // it got on (a carriage).
@@ -361,7 +369,7 @@ namespace AhShitRim::PlayerSync
             }
             const bool wasted = state.owned && (Vitals::IsWasted() || Police::IsBusted());  // the player is dying or arrested: CJ stands still
             // In Ammu-Nation the keys are the shop's: CJ stands still.
-            auto input = state.input.Build(++state.inputFrame, state.owned, !a_menu && !wasted && !AmmuNation::IsOpen(), a_paused);
+            auto input = state.input.Build(++state.inputFrame, state.owned, !a_menu && !wasted && !OwnMenuOpen(), a_paused);
             if (state.owned && Vitals::IsDown()) {
                 input.flags |= Protocol::kInputWasted | (Vitals::HasDeathCamera() ? Protocol::kInputWastedCamera : 0u);
             }
@@ -377,11 +385,20 @@ namespace AhShitRim::PlayerSync
             if (state.debugInput && std::chrono::steady_clock::now() > state.debugInputUntil) {
                 state.debugInput.reset();
             }
-            if (state.owned && state.debugInput && !a_menu && !wasted && !AmmuNation::IsOpen()) {
+            if (state.owned && state.debugInput && !a_menu && !wasted && !OwnMenuOpen()) {
                 input.moveX = state.debugInput->moveX;
                 input.moveY = state.debugInput->moveY;
                 input.buttons |= state.debugInput->buttons;
             }
+            // The \ menu just closed: what is still held (F or Enter that went back out of it, L3 and R3) was for the menu, not CJ.
+            if (const bool open = DebugMenu::IsOpen(); state.menuWasOpen != open) {
+                if (!open) {
+                    state.menuGate = input.buttons;
+                }
+                state.menuWasOpen = open;
+            }
+            state.menuGate &= input.buttons;
+            input.buttons &= ~state.menuGate;
             input.handover = state.handover;
             input.heading = state.heading;
             input.anchor[0] = state.anchor.x;
@@ -763,6 +780,7 @@ namespace AhShitRim::PlayerSync
             CollisionSampler::Stop();
             Activation::Clear();
             AmmuNation::Close();
+            DebugMenu::Close();
             Conversation::Clear();
             Conversation::SetMayTalk(true);
             Shots::Clear();
@@ -880,6 +898,7 @@ namespace AhShitRim::PlayerSync
             Hitboxes::Clear();
             Activation::Clear();
             AmmuNation::Close();
+            DebugMenu::Close();
             state.reanchoring = true;
             Vitals::OnReanchor();
             Police::OnReanchor();
@@ -1110,7 +1129,7 @@ namespace AhShitRim::PlayerSync
         // A key pressed while CJ has the player goes into San Andreas's cheat string (CheatCodes).
         void TypeCheat(std::uint32_t a_dik)
         {
-            if (state.owned && !MenuHasInput() && !Vitals::IsWasted() && !Police::IsBusted() && Cheats::LetterOf(a_dik)) {
+            if (state.owned && !MenuHasInput() && !OwnMenuOpen() && !Vitals::IsWasted() && !Police::IsBusted() && Cheats::LetterOf(a_dik)) {
                 static const CheatCodes::World world{ CheatSpawn, CjVehicle, CjHydraulics };
                 CheatCodes::Key(a_dik, world);
             }
@@ -1119,9 +1138,23 @@ namespace AhShitRim::PlayerSync
         // v39: San Andreas's group key on foot, G: aimed at a homie, recruit or dismiss him (Homies::OnKey).
         void CrewKey(std::uint32_t a_dik)
         {
-            if (a_dik == Input::kDikG && state.owned && !InVehicle() && !MenuHasInput() && !AmmuNation::IsOpen() && !Vitals::IsWasted() && !Police::IsBusted()) {
+            if (a_dik == Input::kDikG && state.owned && !InVehicle() && !MenuHasInput() && !OwnMenuOpen() && !Vitals::IsWasted() && !Police::IsBusted()) {
                 Homies::OnKey(state.input.Aiming());
             }
+        }
+
+        // The \ menu's key (or L3 and R3 on the pad): opens the menu, or closes it. Only while CJ is his own: not in a
+        // cutscene or a scene, not Wasted or Busted, with no Skyrim menu or shop open.
+        void MenuKey(bool a_pad)
+        {
+            if (DebugMenu::IsOpen()) {
+                DebugMenu::Close();
+                return;
+            }
+            if (!state.owned || MenuHasInput() || AmmuNation::IsOpen() || Vitals::IsWasted() || Police::IsBusted() || state.control != Scene::Control::Cj) {
+                return;
+            }
+            DebugMenu::Toggle(state.input.Layout(), a_pad);
         }
 
         // Skyrim's own Shout key fires the shout from the player, which stands where CJ does and
@@ -1382,7 +1415,21 @@ namespace AhShitRim::PlayerSync
                 actions.buttons |= (state.pad.Held(Pad::kUp) ? Protocol::kButtonLeanForward : 0u) | (state.pad.Held(Pad::kDown) ? Protocol::kButtonLeanBack : 0u);
                 AmmuNation::Update(a_player, { actions.moveY, actions.buttons, std::exchange(state.shopActivate, false) }, a_delta, valid ? &pose : nullptr);
             }
-            Activation::Update(a_player, state.anchor, valid ? &pose : nullptr, MenuHasInput() || scene || AmmuNation::IsOpen());
+            // The \ menu: open until it is closed, a scene or a Skyrim menu takes over, or the shop opens.
+            if (DebugMenu::IsOpen() && (scene || held || MenuHasInput() || AmmuNation::IsOpen())) {
+                DebugMenu::Close();
+            }
+            if (DebugMenu::IsOpen()) {
+                auto actions = state.input.Build(0, true, true);
+                // On the pad the d-pad browses and the stick's sides change a value; A (a vehicle's weapon button) chooses in a car too.
+                actions.buttons |= (state.pad.Held(Pad::kUp) ? Protocol::kButtonLeanForward : 0u) | (state.pad.Held(Pad::kDown) ? Protocol::kButtonLeanBack : 0u);
+                float moveX = actions.moveX + (state.pad.Held(Pad::kRight) ? 1.0f : 0.0f) - (state.pad.Held(Pad::kLeft) ? 1.0f : 0.0f);
+                if (actions.buttons & Protocol::kButtonVehicleFire) {
+                    actions.buttons |= Protocol::kButtonSprint;
+                }
+                DebugMenu::Update({ moveX, actions.moveY, actions.buttons, std::exchange(state.shopActivate, false) }, a_delta, valid ? &pose : nullptr);
+            }
+            Activation::Update(a_player, state.anchor, valid ? &pose : nullptr, MenuHasInput() || scene || OwnMenuOpen());
             const auto scope = valid ? Weapons::ScopeOf(pose.cameraMode) : Weapons::Scope::None;
             // A vehicle's first-person view sits out in front of it (Camera::OutOfBox), and CJ isn't drawn in it: San
             // Andreas puts it at his head (on a bike at his neck), where he would only be in the way.
@@ -1652,7 +1699,7 @@ namespace AhShitRim::PlayerSync
         // / while CJ has the player, on foot: Skyrim's wait menu, since T is a letter of the cheat codes here.
         void WaitKey()
         {
-            if (!state.owned || MenuHasInput() || AmmuNation::IsOpen() || Vitals::IsWasted() || Police::IsBusted()) {
+            if (!state.owned || MenuHasInput() || OwnMenuOpen() || Vitals::IsWasted() || Police::IsBusted()) {
                 return;
             }
             if (InVehicle()) {
@@ -1720,7 +1767,7 @@ namespace AhShitRim::PlayerSync
         // A pad press while CJ has the player: into San Andreas's console cheat sequences (PadCheats).
         void PadCheat(std::uint32_t a_id)
         {
-            if (!state.owned || MenuHasInput() || AmmuNation::IsOpen() || Vitals::IsWasted() || Police::IsBusted()) {
+            if (!state.owned || MenuHasInput() || OwnMenuOpen() || Vitals::IsWasted() || Police::IsBusted()) {
                 return;
             }
             if (const auto* cheat = state.padCheats.Press(a_id)) {
@@ -1748,8 +1795,8 @@ namespace AhShitRim::PlayerSync
             if (MenuHasInput() || Police::IsBusted()) {
                 return;
             }
-            if (AmmuNation::IsOpen()) {
-                state.shopActivate = true;  // buys, in the shop
+            if (OwnMenuOpen()) {
+                state.shopActivate = true;  // buys, in the shop; chooses, in the \ menu
             } else if (WorldPickups::Activate()) {
                 // CJ stands on a weapon pickup: E swaps his gun for it, and nothing of Skyrim's is activated
             } else if (a_player) {
@@ -1803,9 +1850,9 @@ namespace AhShitRim::PlayerSync
             if (!locked) {
                 // The right stick looks, but not while the gun lock steers the camera (pushed hard it drops the lock instead).
                 const double scale = LookScale(state.padSensitivity, true);
-                state.input.AddMouseCounts(frame.mouseX * scale, AmmuNation::IsOpen() ? 0.0 : frame.mouseY * scale);
+                state.input.AddMouseCounts(frame.mouseX * scale, OwnMenuOpen() ? 0.0 : frame.mouseY * scale);
             }
-            const bool forCj = live && !AmmuNation::IsOpen();
+            const bool forCj = live && !OwnMenuOpen();
             const bool own = forCj && state.control == Scene::Control::Cj && !Vitals::IsDown();
             if (locked) {
                 state.padShift = frame.nextSteps - frame.prevSteps;  // the d-pad shifts the lock, as San Andreas's L2 and R2 while targeting
@@ -1814,12 +1861,18 @@ namespace AhShitRim::PlayerSync
                     state.input.AddWheel(i < frame.nextSteps);  // weapons on foot, stations in a vehicle
                 }
             }
-            if (frame.insult && own) {
+            if (frame.insult && own && !state.pad.Held(Pad::kLeftThumb)) {  // R3 with L3 down is the menu's chord
                 state.input.AddInsult();
             }
-            if (frame.activate && !inVehicle) {
+            if (frame.activate && (!inVehicle || DebugMenu::IsOpen())) {
                 ActivateKey(a_player);
             }
+            // L3 and R3 together: the \ menu, as the key opens it.
+            const bool chord = state.pad.Held(Pad::kLeftThumb) && state.pad.Held(Pad::kRightThumb);
+            if (chord && !state.padChord) {
+                MenuKey(true);
+            }
+            state.padChord = chord;
         }
 
         // F5 and F9: as in San Andreas, no saving (or loading) while wanted. Skyrim's load clearing the world with the
@@ -1879,7 +1932,7 @@ namespace AhShitRim::PlayerSync
                         state.padLast = false;  // a key or a mouse button: the help box names keys again
                     }
                     if (auto* move = e->AsMouseMoveEvent()) {
-                        if (MenuHasInput() || AmmuNation::IsOpen()) {
+                        if (MenuHasInput() || OwnMenuOpen()) {
                             continue;  // moves the menu's cursor, not San Andreas's camera
                         }
                         const double scale = LookScale(state.mouseSensitivity, false);
@@ -1893,7 +1946,7 @@ namespace AhShitRim::PlayerSync
                             continue;
                         }
                         const auto id = button->GetIDCode();
-                        const bool forCj = !MenuHasInput() && !AmmuNation::IsOpen();  // CJ's to use: no menu or shop has the input
+                        const bool forCj = !MenuHasInput() && !OwnMenuOpen();  // CJ's to use: no menu or shop has the input
                         if (id == RE::BSWin32MouseDevice::Key::kLeftButton) {
                             state.input.SetFire(button->IsPressed() && forCj);  // fires the weapon on foot
                             changed = true;
@@ -1938,7 +1991,7 @@ namespace AhShitRim::PlayerSync
                     }
                     if (code == Input::kDikX && state.owned) {
                         // The insult key: CJ insults whoever's about, San Andreas plays it.
-                        if (button->IsDown() && !MenuHasInput() && !AmmuNation::IsOpen() && state.control == Scene::Control::Cj && !Vitals::IsDown()) {
+                        if (button->IsDown() && !MenuHasInput() && !OwnMenuOpen() && state.control == Scene::Control::Cj && !Vitals::IsDown()) {
                             state.input.AddInsult();
                             changed = true;
                         }
@@ -1950,7 +2003,7 @@ namespace AhShitRim::PlayerSync
                         }
                         continue;
                     }
-                    if (code == Input::kDikE && state.owned && !InVehicle()) {
+                    if (code == Input::kDikE && state.owned && (!InVehicle() || DebugMenu::IsOpen())) {
                         if (button->IsDown()) {
                             ActivateKey(RE::PlayerCharacter::GetSingleton());
                         }
@@ -1979,6 +2032,12 @@ namespace AhShitRim::PlayerSync
                     if (code == Input::kDikApostrophe && !state.devKeys) {
                         continue;
                     }
+                    if (code == state.menuKey && state.owned) {
+                        if (button->IsDown()) {
+                            MenuKey(false);
+                        }
+                        continue;
+                    }
                     if (code == Input::kDikWait && state.owned) {
                         if (button->IsDown()) {
                             WaitKey();  // Skyrim's wait menu, as T opens it without CJ
@@ -1990,7 +2049,7 @@ namespace AhShitRim::PlayerSync
                         state.input.AddWheel(step > 0);
                     }
                     // A spawn key typed into the console or a menu (or the shop) spawns nothing.
-                    state.input.SetKey(code, button->IsPressed(), !MenuHasInput() && !AmmuNation::IsOpen());
+                    state.input.SetKey(code, button->IsPressed(), !MenuHasInput() && !OwnMenuOpen());
                     changed = true;
                 }
                 if (changed && state.owned) {
@@ -2171,6 +2230,18 @@ namespace AhShitRim::PlayerSync
         const bool skyrimPad = devices && devices->IsGamepadEnabled();
         SKSE::log::info("player sync: the pad is {} ([Input] Pad), look speed {:.0f}, aiming {:.2f}{}; Skyrim's gamepad setting is {}", state.padOn ? "on" : "off",
             state.padLook.lookSpeed, state.padLook.aimShare, state.padLook.invertY ? ", inverted" : "", skyrimPad ? "on" : "off (Settings, Controls, Gamepad: no pad events reach us)");
+        // [Menu] Key: the \ menu's key, a DirectInput scan code (decimal, or hex with 0x); \ by default.
+        if (const auto menuKey = Ini::Value("Menu", "Key"); !menuKey.empty()) {
+            try {
+                const auto code = std::stoul(menuKey, nullptr, 0);
+                if (code > 0 && code < 256) {
+                    state.menuKey = static_cast<std::uint32_t>(code);
+                }
+            } catch (...) {
+                SKSE::log::warn("player sync: [Menu] Key={} is not a scan code, the menu stays on \\", menuKey);
+            }
+        }
+        SKSE::log::info("player sync: the menu key is scan code 0x{:02X} ([Menu] Key)", state.menuKey);
         const auto devKeys = Ini::Value("Debug", "VehicleKeys");
         state.devKeys = devKeys.empty() || devKeys != "0";
         const auto devList = Ini::Value("Debug", "Vehicles");
@@ -2194,6 +2265,7 @@ namespace AhShitRim::PlayerSync
         Shouting::OnDataLoaded();
         Riders::OnDataLoaded();
         Hitboxes::OnDataLoaded();
+        DebugMenu::OnDataLoaded();
         if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
             input->AddEventSink(&inputSink);
         }
@@ -2353,6 +2425,20 @@ namespace AhShitRim::PlayerSync
         Vitals::OnRestore(a_record.essentialOurs);
         Arms::Restore(a_record.weapons);
         WorldPickups::Restore(a_record.pickupsTaken);
+    }
+
+    std::string MenuSpawn(std::uint16_t a_model, bool a_airborne)
+    {
+        if (!state.owned) {
+            return "San Andreas doesn't have the player";
+        }
+        return CheatSpawn(a_model, a_airborne);
+    }
+
+    void RequestTune(std::uint8_t a_kind, std::uint8_t a_arg0, std::uint8_t a_arg1)
+    {
+        state.input.RequestTune(a_kind, a_arg0, a_arg1);
+        Publish();
     }
 
     std::string DebugSpawn(std::uint16_t a_model)
