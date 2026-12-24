@@ -930,8 +930,10 @@ namespace AhShitRim::Turf
                 auto* dying = a_event->actorDying.get();
                 auto* actor = dying ? dying->As<RE::Actor>() : nullptr;
                 auto* location = actor ? actor->GetCurrentLocation() : nullptr;
-                // Never the player's own: a homie (his soldier's base), a follower, a summon.
-                if (!location || actor->IsPlayerTeammate() || actor->IsCommandedActor()) {
+                // Never the player's own: a homie (his soldier's base), a follower, a summon. Nor a passer-by (a courier, a
+                // traveller): whose the place was is hostile to the player.
+                auto* player = RE::PlayerCharacter::GetSingleton();
+                if (!location || !player || actor->IsPlayerTeammate() || actor->IsCommandedActor() || !actor->IsHostileToActor(player)) {
                     return RE::BSEventNotifyControl::kContinue;
                 }
                 Death death{ location->GetFormID(), BaseOf(actor), {} };
