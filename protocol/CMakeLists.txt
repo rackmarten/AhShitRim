@@ -100,6 +100,7 @@ add_executable(protocol_tests
     tests/cpp/test_crew.cpp
     tests/cpp/test_turf.cpp
     tests/cpp/test_passengers.cpp
+    tests/cpp/test_seat_pose.cpp
     tests/cpp/test_car_exit.cpp
     tests/cpp/test_get_in.cpp
     tests/cpp/test_vehicle_hits.cpp

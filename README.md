@@ -22,7 +22,7 @@ You need your own copies of both games: nothing from either is in this repositor
 
 <table>
   <tr>
-    <td><img src="docs/media/faendal-sanchez-pillion.jpg" alt="CJ on a Sanchez dirt bike on a forest path, Faendal sitting stiffly on the pillion behind him"></td>
+    <td><img src="docs/media/faendal-sanchez-pillion.jpg" alt="CJ on a red Sanchez dirt bike on the road below Whiterun's stables, Faendal sitting on the pillion behind him with his feet on the pegs"></td>
     <td><img src="docs/media/hunter-river-valley.jpg" alt="A Hunter attack helicopter flying low over a river valley outside Whiterun"></td>
   </tr>
   <tr>

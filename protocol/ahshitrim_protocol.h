@@ -18,7 +18,7 @@
 namespace AhShitRim::Protocol
 {
     inline constexpr std::uint32_t kMagic = 0x4D525341;  // "ASRM" in memory
-    inline constexpr std::uint32_t kProtocolVersion = 40;
+    inline constexpr std::uint32_t kProtocolVersion = 41;
 
     // Shared memory section, per Windows session. Whichever game starts first creates it.
     inline constexpr const wchar_t* kMappingName = L"Local\\AhShitRim.Link";
@@ -60,6 +60,9 @@ namespace AhShitRim::Protocol
     // Grove Street homies San Andreas plays at once (v39): 7 following CJ, up to 15 standing at a hold's spots, 2 dying.
     inline constexpr std::uint32_t kCrewMax = 24;
 
+    // The joints of San Andreas's passenger pose a rider slot carries (v41): protocol/cpp/seat_pose.h's 21, with room.
+    inline constexpr std::uint32_t kRiderJointMax = 24;
+
     // Section layout (byte offsets from the start of the mapping): the header, the latest-value
     // slots, the ring from Skyrim to San Andreas, then the ring back.
     inline constexpr std::uint32_t kOffsetHeader = 0;
@@ -77,7 +80,8 @@ namespace AhShitRim::Protocol
     inline constexpr std::uint32_t kRingToSkyrimCapacity = 4194304;      // 4 MiB: CJ's, the vehicles', the weapons' and the gear's models, the shots
     inline constexpr std::uint32_t kOffsetCrewInput = 8407360;           // v39: after the rings (4212992 + 64 + 4 MiB), so nothing before moves
     inline constexpr std::uint32_t kOffsetCrewSlots = 8408576;           // v39: kCrewMax CrewSlots
-    inline constexpr std::uint32_t kMappingSize = 8509952;               // v39: 8408576 + 24 * 4224
+    inline constexpr std::uint32_t kOffsetRiderPose = 8509952;           // v41: after the crew slots (8408576 + 24 * 4224)
+    inline constexpr std::uint32_t kMappingSize = 8510976;               // v41: 8509952 + 1024
 
     // A model goes over in ModelChunk messages of at most this many bytes, and is at most
     // kModelSizeMax whole (protocol/cpp/skin_model.h).
@@ -506,6 +510,44 @@ namespace AhShitRim::Protocol
         std::uint32_t seq;
         std::uint32_t reserved;
         CrewBody      value;
+    };
+
+    // ---- The passenger pose (v41) ----
+    //
+    // San Andreas plays the in-car animation its own passengers sit in for the vehicle CJ is in, on a hidden ped, and
+    // sends its joints relative to the seat (protocol/cpp/seat_pose.h); Skyrim turns each follower riding with CJ to
+    // match. SetPedPositionInCar keeps a seated passenger's matrix on its seat, turned as the vehicle (a bike's lean
+    // matrix), so one pose in the ped's own frame serves every passenger seat of the vehicle.
+
+    inline constexpr std::uint32_t kRiderPoseValid = 0x1;  // RiderPose.flags: the joints are posed
+    inline constexpr std::uint32_t kRiderPoseBike = 0x2;   // it's a bike's pillion pose (else a car's seat)
+
+    struct RiderJoint
+    {
+        BodyBone skin;      // the joint's bone's skin transform (bind pose to now) in the seat's frame, from the seat's point
+        float    joint[3];  // where the joint is now, likewise: X right, Y forward, Z up of the seat, Skyrim units
+    };
+
+    // San Andreas -> Skyrim, every San Andreas frame while CJ sits in a vehicle with passenger seats (flags 0 otherwise).
+    struct RiderPose
+    {
+        std::uint32_t frame;         // San Andreas frame counter
+        std::uint32_t flags;         // kRiderPose*
+        std::uint32_t handover;      // InputState.handover it belongs to
+        std::uint32_t vehicle;       // San Andreas's model index of the vehicle CJ is in, for the logs
+        std::int32_t  animGroup;     // the animation played (AssocGroupId, AnimationId)
+        std::int32_t  animId;
+        std::uint32_t jointCount;    // joints in use (seat_pose.h's kJointCount)
+        std::uint32_t timeMs;        // as BodyState.timeMs
+        RiderJoint    joints[kRiderJointMax];
+    };
+
+    struct RiderPoseSlot
+    {
+        std::uint32_t seq;
+        std::uint32_t reserved;
+        RiderPose     value;
+        std::uint8_t  pad[24];  // 1024 bytes
     };
 
     // ---- Rings (single producer, single consumer) ----
@@ -990,7 +1032,14 @@ namespace AhShitRim::Protocol
     static_assert(sizeof(CrewBody) == 8 + 2 * sizeof(BodyState));
     static_assert(sizeof(CrewSlot) == 4224);
     static_assert(sizeof(CrewSlot) % 64 == 0);
-    static_assert(kMappingSize == kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot));
+    static_assert(kOffsetRiderPose == kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot));
+    static_assert(sizeof(RiderJoint) == 40);
+    static_assert(offsetof(RiderJoint, joint) == 28);
+    static_assert(sizeof(RiderPose) == 32 + kRiderJointMax * 40);
+    static_assert(offsetof(RiderPose, joints) == 32);
+    static_assert(sizeof(RiderPoseSlot) == 1024);
+    static_assert(kOffsetRiderPose % 64 == 0);
+    static_assert(kMappingSize == kOffsetRiderPose + sizeof(RiderPoseSlot));
     static_assert((kRingToSanAndreasCapacity & (kRingToSanAndreasCapacity - 1)) == 0);
     static_assert((kRingToSkyrimCapacity & (kRingToSkyrimCapacity - 1)) == 0);
 }

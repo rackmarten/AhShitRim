@@ -73,6 +73,8 @@ namespace AhShitRim
         bool ReadCrewInput(Protocol::CrewInput& a_out) const;
         void WriteCrew(std::uint32_t a_index, const Protocol::CrewBody& a_value);  // v39, San Andreas: a_index < kCrewMax
         bool ReadCrew(std::uint32_t a_index, Protocol::CrewBody& a_out) const;
+        void WriteRiderPose(const Protocol::RiderPose& a_value);  // v41, San Andreas: its passengers' pose
+        bool ReadRiderPose(Protocol::RiderPose& a_out) const;
 
         // The rings: Send puts a message in the ring to the other side, and returns false when the
         // link is down, the ring is full or the message can never fit. Receive drains the ring to

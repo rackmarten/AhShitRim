@@ -8,6 +8,7 @@
 #include "log.h"
 #include "model_sender.h"
 #include "rw_texture.h"
+#include "seat_puppet.h"
 #include "skin_build.h"
 #include "skin_model.h"
 #include "texture_decode.h"
@@ -319,7 +320,8 @@ namespace AhShitRim::CjBody
         void __fastcall UpdateAnimHook(CEntity* a_entity)
         {
             const bool cj = a_entity && a_entity == FindPlayerPed(0);
-            if (cj || CrewPuppets::IsPuppet(a_entity)) {  // v39: the crew's puppets are hidden too
+            const bool seat = !cj && SeatPuppet::IsPuppet(a_entity);
+            if (cj || seat || CrewPuppets::IsPuppet(a_entity)) {  // v39: the crew's puppets are hidden too, v41 the passengers' one
                 a_entity->bOffscreen = false;
                 a_entity->bDontUpdateHierarchy = false;
                 auto* clump = a_entity->m_pRwClump;
@@ -327,6 +329,8 @@ namespace AhShitRim::CjBody
                     const float step = CTimer::ms_fTimeStep / 50.0f;
                     if (cj) {
                         CjGear::HoldCjAnim(static_cast<CPlayerPed*>(a_entity));  // a skydive's pose, if he is in one
+                    } else if (seat) {
+                        SeatPuppet::KeepAnimated(a_entity, step);
                     } else {
                         CrewPuppets::KeepAnimated(a_entity, step);  // never a clump left with no node
                     }

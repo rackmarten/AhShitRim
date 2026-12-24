@@ -401,6 +401,9 @@ namespace AhShitRim::TestKit
             RE::NiPoint3 seatOff;
             RE::FormID   ref = 0;
             bool         follower = false;  // a Skyrim follower (no homie's upper body to set against CJ's: homie stays 0)
+            bool         posed = false;     // v41: a follower in San Andreas's passenger pose; then how far from its joints, metres
+            float        pelvisErr = 0.0f, handErr = 0.0f, footErr = 0.0f;  // the hips, the furthest hand, the furthest foot
+            float        torsoErr = 0.0f;  // degrees: its spine or shoulders off the pose's
         };
 
         constexpr std::uint32_t kPelvisBone = 2, kTorsoBone = 4;  // San Andreas's BONE_PELVIS, BONE_UPPERTORSO
@@ -501,6 +504,14 @@ namespace AhShitRim::TestKit
                 pelvisUp = m * modelUp(byNode);
                 pelvisAt = pelvis->world.translate;
                 out.follower = true;
+                float hips = 0.0f, hands[2]{}, feet[2]{}, torso = 0.0f;
+                if (Riders::DebugContactOf(riding.front(), hips, hands, feet, torso)) {
+                    out.torsoErr = torso;
+                    out.posed = true;
+                    out.pelvisErr = hips * Pose::kMetersPerUnit;
+                    out.handErr = (std::max)(hands[0], hands[1]) * Pose::kMetersPerUnit;
+                    out.footErr = (std::max)(feet[0], feet[1]) * Pose::kMetersPerUnit;
+                }
             }
             out.pelvis = lean(pelvisUp);
             out.pelvisDiff = std::atan2(pelvisUp.Dot(right), pelvisUp.Dot(up)) * kDegrees;
@@ -522,6 +533,8 @@ namespace AhShitRim::TestKit
             float        pelvisDiffMax = 0.0f, pelvisDiffSum = 0.0f, seatDistMax = 0.0f;
             int          diffFrames = 0;  // a homie's (a Skyrim follower's upper body isn't set against CJ's)
             RE::NiPoint3 seatLow, seatHigh;
+            int          posedFrames = 0;  // v41: a follower's frames in San Andreas's passenger pose, and its worst contacts
+            float        pelvisErrMax = 0.0f, handErrMax = 0.0f, footErrMax = 0.0f, torsoErrMax = 0.0f;
 
             void Add(const Lean& a_lean)
             {
@@ -541,6 +554,13 @@ namespace AhShitRim::TestKit
                 pelvisDiffMax = (std::max)(pelvisDiffMax, std::abs(a_lean.pelvisDiff));
                 pelvisDiffSum += std::abs(a_lean.pelvisDiff);
                 seatDistMax = (std::max)(seatDistMax, a_lean.seatOff.Length());
+                if (a_lean.posed) {
+                    posedFrames++;
+                    pelvisErrMax = (std::max)(pelvisErrMax, a_lean.pelvisErr);
+                    handErrMax = (std::max)(handErrMax, a_lean.handErr);
+                    footErrMax = (std::max)(footErrMax, a_lean.footErr);
+                    torsoErrMax = (std::max)(torsoErrMax, a_lean.torsoErr);
+                }
                 seatLow = RE::NiPoint3((std::min)(seatLow.x, a_lean.seatOff.x), (std::min)(seatLow.y, a_lean.seatOff.y), (std::min)(seatLow.z, a_lean.seatOff.z));
                 seatHigh = RE::NiPoint3((std::max)(seatHigh.x, a_lean.seatOff.x), (std::max)(seatHigh.y, a_lean.seatOff.y), (std::max)(seatHigh.z, a_lean.seatOff.z));
             }
@@ -557,6 +577,11 @@ namespace AhShitRim::TestKit
                 a_out.Set("pelvisDiffMean", Round(frames ? pelvisDiffSum / frames : 0.0f, 0.1));
                 a_out.Set("seatSpread", Round(frames ? (seatHigh - seatLow).Length() : 0.0f, 0.01));
                 a_out.Set("seatDistMax", Round(seatDistMax, 0.01));
+                a_out.Set("posedFrames", posedFrames);
+                a_out.Set("pelvisErrMax", Round(pelvisErrMax, 0.01));
+                a_out.Set("handErrMax", Round(handErrMax, 0.01));
+                a_out.Set("footErrMax", Round(footErrMax, 0.01));
+                a_out.Set("torsoErrMax", Round(torsoErrMax, 0.1));
             }
         };
 
@@ -1560,7 +1585,9 @@ namespace AhShitRim::TestKit
                 "is sampled (a follower's upper body isn't set against CJ's: homieLeanMax and diff stay 0): the "
                 "most each of CJ, the homie, his pelvis and the vehicle leaned, how far the homie's upper body was off CJ's (diff) and "
                 "his pelvis off the vehicle's roll (pelvisDiff), at most and on average, "
-                "how far his pelvis moved on the seat and the furthest it was from it (seatSpread, seatDistMax, metres). hold: the stick stays held after (a screenshot in the turn) till the next asr.ride",
+                "how far his pelvis moved on the seat and the furthest it was from it (seatSpread, seatDistMax, metres), and for a follower in "
+                "San Andreas's passenger pose its frames so (posedFrames) and how far its hips, hands and feet got from that pose's "
+                "(pelvisErrMax, handErrMax, footErrMax, metres; torsoErrMax, degrees). hold: the stick stays held after (a screenshot in the turn) till the next asr.ride",
                 [](Call& a_call) -> Step {
                     RequireCj();
                     const auto pose = CjPose();
@@ -1595,7 +1622,9 @@ namespace AhShitRim::TestKit
                 "(positive right): the vehicle by its seat's up (a bike's lean matrix, as it's drawn), CJ's and the homie's upper "
                 "bodies by the upper torso bone, the homie's pelvis by its bone's up (pelvisDiff: off the seat's), all across the "
                 "vehicle; diff: the homie's upper body off CJ's; where his pelvis bone sits in the seat's frame (seatRight, "
-                "seatForward, seatUp, seatDist), metres",
+                "seatForward, seatUp, seatDist), metres; posed: a follower in San Andreas's passenger pose, and how far its hips, "
+                "furthest hand and furthest foot are from that pose's (pelvisErr, handErr, footErr, metres) and its spine or shoulders "
+                "(torsoErr, degrees)",
                 [](Call&) -> Json {
                     RequireCj();
                     const auto lean = LeanNow();
@@ -1607,7 +1636,9 @@ namespace AhShitRim::TestKit
                         { "diff", lean->follower ? Json() : Json(Round(std::abs(lean->homie - lean->cj), 0.1)) }, { "pelvis", Round(lean->pelvis, 0.1) },
                         { "pelvisDiff", Round(std::abs(lean->pelvisDiff), 0.1) }, { "seatRight", Round(lean->seatOff.x, 0.01) },
                         { "seatForward", Round(lean->seatOff.y, 0.01) }, { "seatUp", Round(lean->seatOff.z, 0.01) },
-                        { "seatDist", Round(lean->seatOff.Length(), 0.01) }, { "follower", lean->follower }, { "ref", SkseTestKit::FormId(lean->ref) } };
+                        { "seatDist", Round(lean->seatOff.Length(), 0.01) }, { "follower", lean->follower }, { "posed", lean->posed },
+                        { "pelvisErr", Round(lean->pelvisErr, 0.01) }, { "handErr", Round(lean->handErr, 0.01) }, { "footErr", Round(lean->footErr, 0.01) },
+                        { "torsoErr", Round(lean->torsoErr, 0.1) }, { "ref", SkseTestKit::FormId(lean->ref) } };
                 });
 
             SkseTestKit::AddCommand("asr.crewstats", "[reset=<bool>]",
