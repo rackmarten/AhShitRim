@@ -36,6 +36,7 @@
 #include "player/Police.h"
 #include "player/GunRewards.h"
 #include "player/Respawns.h"
+#include "player/Turf.h"
 #include "player/LockOn.h"
 #include "player/Looting.h"
 #include "player/Missions.h"
@@ -1535,6 +1536,7 @@ namespace AhShitRim::PlayerSync
                 Homies::Sweep(a_delta);
                 GunRewards::Update();
                 Respawns::Update(state.owned, a_delta);
+                Turf::Update(state.owned, a_delta);
                 if (a_delta > 0.0f) {
                     // A quest's title or its mission passed, CJ's intro line: San Andreas plays the sound, whoever has the player.
                     if (const auto cue = Missions::Update(a_delta)) {
@@ -2192,6 +2194,7 @@ namespace AhShitRim::PlayerSync
         Projectiles::OnDataLoaded();
         GunRewards::OnDataLoaded();
         Respawns::OnDataLoaded();
+        Turf::OnDataLoaded();
         Missions::OnDataLoaded();
         Shouting::OnDataLoaded();
         Riders::OnDataLoaded();
@@ -2214,6 +2217,7 @@ namespace AhShitRim::PlayerSync
         state.resumePending = false;
         GunRewards::OnGameLoad();
         Respawns::OnGameLoad();
+        Turf::OnGameLoad();
         Missions::OnGameLoad();
         Release("game loading", true);
         CheatCodes::OnGameLoad();
@@ -2341,6 +2345,7 @@ namespace AhShitRim::PlayerSync
         a_out = {};
         a_out.handover = state.owned;
         a_out.armor = Vitals::Armor();
+        a_out.essentialOurs = Vitals::EssentialOurs();
         Arms::Snapshot(a_out.weapons);
         a_out.pickupsTaken = WorldPickups::Taken();
         Protocol::PlayerState pose{};
@@ -2359,6 +2364,7 @@ namespace AhShitRim::PlayerSync
         state.resumePending = a_record.handover;
         state.settle.Reset();  // armed again by the first frame after the load
         Vitals::SetArmor(a_record.armor);
+        Vitals::OnRestore(a_record.essentialOurs);
         Arms::Restore(a_record.weapons);
         WorldPickups::Restore(a_record.pickupsTaken);
     }
@@ -2393,6 +2399,7 @@ namespace AhShitRim::PlayerSync
         state.resume = {};
         state.resumePending = false;
         Vitals::SetArmor(0.0f);
+        Vitals::OnRevert();
         Arms::Revert();
         WorldPickups::Revert();
     }

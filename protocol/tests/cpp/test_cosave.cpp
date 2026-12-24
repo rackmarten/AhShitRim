@@ -35,7 +35,7 @@ namespace
 TEST_CASE("a record round trips")
 {
     const auto bytes = Write(Sample());
-    CHECK(bytes.size() == kSizeV5);
+    CHECK(bytes.size() == kSizeV6);
 
     Record back;
     REQUIRE(Read(kVersion, bytes.data(), bytes.size(), back) == Result::Ok);
@@ -63,6 +63,7 @@ TEST_CASE("a record round trips")
     CHECK(back.weapons.skills[10] == 1000);
     CHECK(back.weapons.skills[1] == 0);
     CHECK(back.pickupsTaken.empty());
+    CHECK(back.essentialOurs);
 }
 
 TEST_CASE("the one-off pickups taken round trip, and a version 4 record has none")
@@ -70,19 +71,48 @@ TEST_CASE("the one-off pickups taken round trip, and a version 4 record has none
     auto r = Sample();
     r.pickupsTaken = { 80, 82, 84 };
     const auto bytes = Write(r);
-    CHECK(bytes.size() == kSizeV5 + 3 * 2);
+    CHECK(bytes.size() == kSizeV6 + 3 * 2);
     Record back;
     REQUIRE(Read(kVersion, bytes.data(), bytes.size(), back) == Result::Ok);
     CHECK(back.pickupsTaken == std::vector<std::uint16_t>{ 80, 82, 84 });
     CHECK(back.weapons.skills[0] == 999);
 
     // Its list cut short.
-    CHECK(Read(kVersion, bytes.data(), bytes.size() - 1, back) == Result::Short);
+    CHECK(Read(kVersion, bytes.data(), bytes.size() - 3, back) == Result::Short);
 
     // What a version 4 AhShitRim wrote: everything up to the skills.
     REQUIRE(Read(4, bytes.data(), kSizeV4, back) == Result::Ok);
     CHECK(back.pickupsTaken.empty());
     CHECK(back.weapons.skills[10] == 1000);
+}
+
+TEST_CASE("whether the essential flag was AhShitRim's round trips after the pickups, and an older record says it was")
+{
+    auto r = Sample();
+    r.pickupsTaken = { 80, 82 };
+    r.essentialOurs = false;
+    const auto bytes = Write(r);
+    REQUIRE(bytes.size() == kSizeV6 + 2 * 2);
+    CHECK(bytes.back() == 0);
+
+    Record back;
+    REQUIRE(Read(kVersion, bytes.data(), bytes.size(), back) == Result::Ok);
+    CHECK_FALSE(back.essentialOurs);
+    CHECK(back.pickupsTaken == std::vector<std::uint16_t>{ 80, 82 });
+
+    // The flag missing from a version 6 record: cut short.
+    CHECK(Read(6, bytes.data(), bytes.size() - 1, back) == Result::Short);
+
+    // What a version 5 AhShitRim wrote (0.2.2, the release that lost Wasted after a level-up): the pickups, no flag.
+    // Its saves made while the flag was set had it from AhShitRim, so the flag counts as ours and the load clears it.
+    REQUIRE(Read(5, bytes.data(), bytes.size() - 1, back) == Result::Ok);
+    CHECK(back.essentialOurs);
+    CHECK(back.pickupsTaken == std::vector<std::uint16_t>{ 80, 82 });
+
+    r.essentialOurs = true;
+    const auto ours = Write(r);
+    REQUIRE(Read(kVersion, ours.data(), ours.size(), back) == Result::Ok);
+    CHECK(back.essentialOurs);
 }
 
 TEST_CASE("a CJ on foot with the handover off round trips")
