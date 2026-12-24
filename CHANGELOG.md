@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Handing the player to CJ with F10 right after loading a save CJ had been in, before the mod did it by itself, no longer makes CJ take the player again the next time F10 gives him back.
 - Messages in San Andreas's help box take turns, so none is lost. Skyrim autosaves when you wait or fast travel, and its "Autosaving..." used to wipe out whatever else had just come up, such as the warning that Grove Street's turf is under attack.
 - The radar shows only the targets of the quests you've marked active in the journal, as Skyrim's compass does, not every running quest's.
 

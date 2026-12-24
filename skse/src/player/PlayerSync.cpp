@@ -838,6 +838,7 @@ namespace AhShitRim::PlayerSync
                 camera->ForceFirstPerson();
             }
             state.owned = true;
+            state.resumePending = false;  // F10 was quicker than the loaded save's own handover: it isn't owed any more, or it came once CJ let go
             state.control = Scene::Control::Cj;
             state.down.Reset();
             state.crafting = {};
