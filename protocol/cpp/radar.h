@@ -327,6 +327,75 @@ namespace AhShitRim::Radar
         Colour              colour{};
     };
 
+    // ---- Turf (CRadar::DrawRadarGangOverlay) ----
+
+    // The Families' colour on San Andreas's radar where they hold a zone (gaGangColors[GANG_GROVE]), at the most
+    // alpha DrawRadarGangOverlay gives a zone, so it shows through over the map.
+    inline constexpr Colour kGroveTurf{ 70, 200, 0, 120 };
+
+    // A rectangle of the world (west, south, east and north edges, in units) as DrawAreaOnRadar lays it: turned into
+    // radar space, cut to the circle's rim (the same a_slices straight pieces the map is) and filled as quads fanning
+    // from its first corner, on the screen. Nothing when it's all out of reach.
+    inline std::vector<Polygon> AreaOnRadar(const Screen& a_screen, const View& a_view, float a_left, float a_bottom, float a_right, float a_top, Colour a_colour,
+        int a_slices = kSlices)
+    {
+        std::vector<Vec2> shape = { ToRadar(a_view, { a_left, a_bottom }), ToRadar(a_view, { a_right, a_bottom }), ToRadar(a_view, { a_right, a_top }),
+            ToRadar(a_view, { a_left, a_top }) };
+        const int  slices = (std::max)(a_slices, 4);
+        const auto rim = [&](int a_index) {
+            const float angle = 2.0f * Pose::kPi * static_cast<float>(a_index % slices) / static_cast<float>(slices);
+            return Vec2{ std::sin(angle), std::cos(angle) };
+        };
+        const auto cross = [](Vec2 a_o, Vec2 a_a, Vec2 a_b) { return (a_a.x - a_o.x) * (a_b.y - a_o.y) - (a_a.y - a_o.y) * (a_b.x - a_o.x); };
+        // Sutherland-Hodgman against each piece of the rim; inside is the middle's side of it.
+        for (int i = 0; i < slices && !shape.empty(); ++i) {
+            const Vec2  a = rim(i), b = rim(i + 1);
+            const float middle = cross(a, b, {});
+            const auto  inside = [&](Vec2 a_p) { return cross(a, b, a_p) * middle >= 0.0f; };
+            std::vector<Vec2> cut;
+            cut.reserve(shape.size() + 1);
+            for (std::size_t k = 0; k < shape.size(); ++k) {
+                const Vec2 p = shape[k], q = shape[(k + 1) % shape.size()];
+                const bool pIn = inside(p), qIn = inside(q);
+                if (pIn) {
+                    cut.push_back(p);
+                }
+                if (pIn != qIn) {
+                    const float dp = cross(a, b, p), dq = cross(a, b, q);
+                    const float t = dp / (dp - dq);
+                    cut.push_back({ p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t });
+                }
+            }
+            shape = std::move(cut);
+        }
+        // A corner right on a piece of the rim comes out twice; once is enough.
+        const auto same = [](Vec2 a_a, Vec2 a_b) { return std::abs(a_a.x - a_b.x) < 1e-5f && std::abs(a_a.y - a_b.y) < 1e-5f; };
+        std::vector<Vec2> corners;
+        for (const auto& point : shape) {
+            if (corners.empty() || !same(corners.back(), point)) {
+                corners.push_back(point);
+            }
+        }
+        while (corners.size() > 1 && same(corners.front(), corners.back())) {
+            corners.pop_back();
+        }
+        shape = std::move(corners);
+        std::vector<Polygon> out;
+        if (shape.size() < 3) {
+            return out;
+        }
+        std::vector<Vec2> at;
+        at.reserve(shape.size());
+        for (const auto& point : shape) {
+            at.push_back(ToScreen(a_screen, point));
+        }
+        for (std::size_t i = 1; i + 1 < at.size(); i += 2) {
+            const auto last = i + 2 < at.size() ? at[i + 2] : at[i + 1];  // the last piece a triangle when the corners are even
+            out.push_back({ { at[0], at[i], at[i + 1], last }, a_colour });
+        }
+        return out;
+    }
+
     // A trace (ShowRadarTraceWithHeight): the black border one unit out, then the shape in a_colour.
     inline std::array<Polygon, 2> Trace(const Screen& a_screen, Vec2 a_at, int a_size, Height a_height, Colour a_colour)
     {
