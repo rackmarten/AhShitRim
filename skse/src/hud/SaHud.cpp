@@ -8,6 +8,7 @@
 #include "hud_names.h"
 #include "img.h"
 #include "link/LinkService.h"
+#include "player/Turf.h"
 #include "loot.h"
 #include "melee.h"
 #include "txd.h"
@@ -318,6 +319,14 @@ namespace AhShitRim::SaHud
             const bool mapped = scene.mapped && radar.map;
             for (const auto& quad : Radar::Fill(screen, view, mapped ? radar.mapBounds : Radar::MapBounds{})) {
                 a_frame.Shape(mapped ? radar.map : Overlay::kWhite, quad, mapped ? Colour{ 255, 255, 255, 255 } : scene.mapped ? Radar::kNoMap : Radar::kDark);
+            }
+            // Grove Street's turf over the map, as San Andreas's gang overlay: only Tamriel has zones.
+            if (scene.mapped && radar.mapWorld == Turf::kTamriel) {
+                for (const auto& square : Turf::Squares()) {
+                    for (const auto& polygon : Radar::AreaOnRadar(screen, view, square.left, square.bottom, square.right, square.top, Radar::kGroveTurf)) {
+                        a_frame.Fill(polygon);
+                    }
+                }
             }
             DrawQuarters(a_frame, radar.disc, Radar::Disc(screen), Packed(kBlack));
 
