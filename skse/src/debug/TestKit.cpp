@@ -30,6 +30,7 @@
 #include "player/Shots.h"
 #include "player/StealthKills.h"
 #include "player/Respawns.h"
+#include "player/Turf.h"
 #include "passengers.h"
 #include "pose.h"
 #include "player/Riders.h"
@@ -3393,12 +3394,15 @@ namespace AhShitRim::TestKit
                     return JsonObject{ { "count", static_cast<double>(out.size()) }, { "benches", Json(std::move(out)) } };
                 });
 
-            SkseTestKit::AddCommand("asr.answer", "[button]",
+            SkseTestKit::AddCommand("asr.answer", "[button] [ifOpen=true]",
                 "Answers Skyrim's open message box with the button of that text (Yes), as a click on it does (alchemy's \"Quit alchemy?\"); "
-                "the kit's keys and pad don't reach a message box",
+                "the kit's keys and pad don't reach a message box. ifOpen: with none open it passes (a prompt that may come, Survival Mode's)",
                 [](Call& a_call) -> Json {
                     auto*      box = RE::MessageBoxMenu::GetCurrentMessageBoxData();
                     const auto text = a_call.Text("button", "Yes");
+                    if (!box && a_call.Flag("ifOpen", false)) {
+                        return JsonObject{ { "box", Json() }, { "button", Json() } };
+                    }
                     if (!box) {
                         throw Error("no message box open");
                     }
@@ -3704,6 +3708,24 @@ namespace AhShitRim::TestKit
                         { "wasted", Vitals::IsWasted() } };
                 });
 
+            SkseTestKit::AddCommand("asr.vitals", "",
+                "The player's life as Wasted goes by: its level, health, bleedout, its base's essential flag, whether that flag is "
+                "AhShitRim's own, whether San Andreas has the player and Wasted runs",
+                [](Call&) -> Json {
+                    auto* player = RE::PlayerCharacter::GetSingleton();
+                    auto* base = player ? player->GetActorBase() : nullptr;
+                    if (!player || !base) {
+                        throw Error("no player");
+                    }
+                    auto*      values = player->AsActorValueOwner();
+                    const auto life = player->AsActorState() ? player->AsActorState()->GetLifeState() : RE::ACTOR_LIFE_STATE::kAlive;
+                    return JsonObject{ { "level", static_cast<int>(player->GetLevel()) }, { "health", values->GetActorValue(RE::ActorValue::kHealth) },
+                        { "maxHealth", player->GetActorValueMax(RE::ActorValue::kHealth) }, { "bleedout", life == RE::ACTOR_LIFE_STATE::kBleedout },
+                        { "dead", player->IsDead() }, { "essential", base->actorData.actorBaseFlags.any(RE::ACTOR_BASE_DATA::Flag::kEssential) },
+                        { "ours", Vitals::EssentialOurs() }, { "cj", PlayerSync::DebugOwned() }, { "wasted", Vitals::IsWasted() },
+                        { "inCombat", player->IsInCombat() } };
+                });
+
             SkseTestKit::AddCommand("asr.judge", "<ref>", "What a kill of an actor by CJ would do, as Respawns judges it (nobody killed)", [](Call& a_call) -> Json {
                 auto* actor = SkseTestKit::FindRef(a_call.Text("ref"))->As<RE::Actor>();
                 if (!actor) {
@@ -3739,6 +3761,109 @@ namespace AhShitRim::TestKit
                     if (a_call.Flag("forget", false)) {
                         g_victims.clear();
                     }
+                    return out;
+                });
+
+            // Grove Street's turf (player/Turf.h): what it holds, one place in detail, taking a place or letting it all go.
+            // scenarios/turf.json drives it.
+            SkseTestKit::AddCommand("asr.turf", "[location] [take=<bool>] [clear=<bool>] [days=<n>] [fresh=<bool>]",
+                "Grove Street's turf: how many places there are to take, the zones and places held, and the help box's text. With a "
+                "location (its name, a form id, or here: the player's) that place too: its zone, map marker, cleared, held, NeverResets "
+                "on all its encounter zones, whose it was, and the living and dead actors in the player's cell. take=true takes it as if CJ "
+                "had cleared it, clear=true lets every zone go first, days= moves Skyrim's clock that many days on, fresh=true has the crew's spots "
+                "fill in view for 3 s (as after a handover). With homies, the crew's homies made (standing and following)",
+                [](Call& a_call) -> Json {
+                    if (a_call.Flag("clear", false)) {
+                        Turf::DebugClear();
+                    }
+                    if (a_call.Flag("fresh", false)) {
+                        Homies::DebugFresh();
+                    }
+                    auto* calendar = RE::Calendar::GetSingleton();
+                    if (a_call.Has("days")) {
+                        if (!calendar || !calendar->gameDaysPassed) {
+                            throw Error("no calendar yet");
+                        }
+                        const double days = a_call.Number("days");
+                        if (days <= 0.0 || days > 400.0) {
+                            throw Error("days goes from just over 0 to 400");
+                        }
+                        calendar->gameDaysPassed->value += static_cast<float>(days);
+                    }
+                    const auto describe = [](const Turf::DebugPlace& a_place) {
+                        JsonArray bases;
+                        for (const auto base : a_place.bases) {
+                            bases.push_back(SkseTestKit::FormId(base));
+                        }
+                        return JsonObject{ { "location", SkseTestKit::FormId(a_place.location) }, { "name", a_place.name },
+                            { "zone", JsonArray{ a_place.zone.x, a_place.zone.y } },
+                            { "marker", JsonArray{ Round(a_place.marker.x, 1.0), Round(a_place.marker.y, 1.0), Round(a_place.marker.z, 1.0) } },
+                            { "cleared", a_place.cleared }, { "held", a_place.held }, { "neverResets", a_place.neverResets },
+                            { "encounterZones", a_place.encounterZones }, { "bases", std::move(bases) } };
+                    };
+                    auto*      player = RE::PlayerCharacter::GetSingleton();
+                    JsonObject out;
+                    if (const auto spec = a_call.Text("location"); !spec.empty()) {
+                        RE::BGSLocation* location = nullptr;
+                        if (spec == "here") {
+                            location = player ? player->GetCurrentLocation() : nullptr;
+                        } else if (spec.starts_with("0x")) {
+                            RE::FormID id = 0;
+                            const auto [end, error] = std::from_chars(spec.data() + 2, spec.data() + spec.size(), id, 16);
+                            location = error == std::errc{} ? RE::TESForm::LookupByID<RE::BGSLocation>(id) : nullptr;
+                        } else if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                            for (auto* candidate : data->GetFormArray<RE::BGSLocation>()) {
+                                if (candidate && candidate->GetName() && spec == candidate->GetName()) {
+                                    location = candidate;
+                                    break;
+                                }
+                            }
+                        }
+                        // Inside a place (a mine's own sub-location), the takeable one it's in.
+                        Turf::DebugPlace place;
+                        while (location && !Turf::DebugFind(location->GetFormID(), place)) {
+                            location = location->parentLoc;
+                        }
+                        if (!location) {
+                            throw Error(std::format("no takeable place {}", spec));
+                        }
+                        if (a_call.Flag("take", false)) {
+                            Turf::Taken taken{};
+                            Turf::DebugTake(location->GetFormID(), taken);
+                            out["taken"] = taken == Turf::Taken::Zone ? "zone" : taken == Turf::Taken::Place ? "place" : "already";
+                            Turf::DebugFind(location->GetFormID(), place);
+                        }
+                        out["place"] = describe(place);
+                        int   alive = 0, dead = 0;
+                        auto* cell = player ? player->GetParentCell() : nullptr;
+                        if (cell) {
+                            cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+                                auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
+                                if (actor && actor != player && !actor->IsDisabled()) {
+                                    (actor->IsDead() ? dead : alive)++;
+                                }
+                                return RE::BSContainer::ForEachResult::kContinue;
+                            });
+                        }
+                        out["cell"] = cell && cell->GetFormEditorID() ? Json(std::string(cell->GetFormEditorID())) : Json(nullptr);
+                        out["alive"] = alive;
+                        out["dead"] = dead;
+                    }
+                    JsonArray held;
+                    std::vector<Turf::Zone> zones;
+                    for (const auto& place : Turf::DebugHeld()) {
+                        if (std::ranges::none_of(zones, [&](const Turf::Zone& a_z) { return a_z.x == place.zone.x && a_z.y == place.zone.y; })) {
+                            zones.push_back(place.zone);
+                        }
+                        held.push_back(describe(place));
+                    }
+                    out["places"] = Turf::DebugPlaceCount();
+                    out["zones"] = static_cast<int>(zones.size());
+                    out["held"] = std::move(held);
+                    out["squares"] = static_cast<int>(Turf::Squares().size());
+                    out["homies"] = Homies::DebugCount(false);
+                    out["help"] = SaHud::DebugHelp();
+                    out["daysPassed"] = calendar ? Json(calendar->GetDaysPassed()) : Json(nullptr);
                     return out;
                 });
 
