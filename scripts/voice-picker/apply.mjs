@@ -77,12 +77,23 @@ function checked(lines) {
     return sorted;
 }
 
-// The shout picks, in kShouts' order and by words, as ShoutPick entries.
-function shoutArray(picks) {
+// The shout picks already written in the header, by column ("shout.<key>.<words>"): every shout ships with one, and
+// a column the picker has no picks for keeps what the header has, so exporting one shout's column swaps only that one.
+function writtenShoutPicks(text) {
+    const columns = {};
+    for (const m of text.matchAll(/ShoutPick\{ "([a-z-]+)", (\d), \{ (\d+), (\d+) \} \},\s+\/\/ (\S+) (.*)/g)) {
+        (columns[`shout.${m[1]}.${m[2]}`] ??= []).push({ bank: Number(m[3]), sound: Number(m[4]), voice: m[5], context: m[6].trim() });
+    }
+    return columns;
+}
+
+// The shout picks, in kShouts' order and by words, as ShoutPick entries: the picker's column, else the header's.
+function shoutArray(picks, written) {
     const rows = [];
     for (const shout of shouts()) {
         for (let words = 1; words <= 3; words++) {
-            for (const l of checked(picks[`shout.${shout.key}.${words}`] ?? [])) {
+            const column = `shout.${shout.key}.${words}`;
+            for (const l of checked(picks[column]?.length ? picks[column] : written[column] ?? [])) {
                 rows.push(`        ShoutPick{ "${shout.key}", ${words}, { ${l.bank}, ${l.sound} } },  // ${l.voice} ${l.context}`);
             }
         }
@@ -128,7 +139,7 @@ if ((defaultsOnly && !situationDefaults) || Object.keys(kDialogue).some(c => pic
 if (allDefaults || Object.keys(picks).some(k => k.startsWith('shout.') && picks[k]?.length)) {
     const generic = picks['shout.generic']?.length ? picks['shout.generic'] : contextLines(...kShoutDefaults);
     text = replaceBlock(text, '    // --- shout picks (scripts/voice-picker/apply.mjs) ---\n', '    // --- end of shout picks ---\n',
-        shoutArray(picks) + array('kShoutGeneric', generic));
+        shoutArray(picks, writtenShoutPicks(text)) + array('kShoutGeneric', generic));
     const columns = Object.keys(picks).filter(k => k.startsWith('shout.') && k !== 'shout.generic' && picks[k]?.length);
     console.log(`shout lines written: ${columns.length} shout columns picked, generic ${picks['shout.generic']?.length ? 'picked' : 'defaults'}`);
 }

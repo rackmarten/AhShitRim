@@ -1,0 +1,43 @@
+// Each shout has CJ's one line (protocol/cpp/voice_lines.h's kShoutPicks, thuum.h): Unrelenting Force let out twice, once
+// with one word and once with all three, makes CJ say the same San Andreas line both times, and it's the table's.
+// CJ on foot on the road below the Whiterun stables, the player taught the shout's three words, Z held (Skyrim's own
+// input). scripts/skytest.ps1 run scenarios/shout-lines.json (scenarios/README.md).
+//
+// The checks: Skyrim's log names the shout both times (and the table it's in), San Andreas's (asr.salog) says CJ shouted
+// "Unrelenting Force" with bank 700 sound 63 both times, and never with another line.
+{
+  "name": "shout-lines",
+  "steps": [
+    { "label": "nothing held from before", "cmd": "input", "release": true },
+    { "label": "no Skyrim menu left open (a menu pauses San Andreas)", "cmd": "asr.menus", "close": true, "expect": "menus.length == 0" },
+    { "label": "to the road below the Whiterun stables", "cmd": "console", "command": "cow Tamriel 4 -3" },
+    { "cmd": "wait", "seconds": 8 },
+    { "cmd": "console", "command": "player.restoreav health 10000" },
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "onto the road (cow's spot varies)", "cmd": "console", "command": "player.setpos x 17521" },
+    { "cmd": "console", "command": "player.setpos y -11196" },
+    { "cmd": "console", "command": "player.setangle z 0" },
+    { "label": "Unrelenting Force, all three words", "cmd": "console", "command": "player.teachword 13E22" },
+    { "cmd": "console", "command": "player.teachword 13E23" },
+    { "cmd": "console", "command": "player.teachword 13E24" },
+    { "cmd": "console", "command": "player.unlockword 13E22" },
+    { "cmd": "console", "command": "player.unlockword 13E23" },
+    { "cmd": "console", "command": "player.unlockword 13E24" },
+    { "cmd": "console", "command": "player.addshout 13E07" },
+    { "label": "equipped as the power", "cmd": "asr.equipshout", "form": "13E07", "expect": "equipped == true" },
+    { "label": "CJ takes it", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "San Andreas builds CJ's ground", "cmd": "wait", "seconds": 3 },
+
+    { "label": "the first shout: Z tapped, one word", "cmd": "asr.keyhold", "key": "z", "seconds": 0.3 },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "Skyrim's log: the shout was let out, in the table", "cmd": "log", "lines": 200, "match": "thuum: Unrelenting Force with \\d words? \\(unrelenting-force\\)", "expect": "lines.length >= 1" },
+    { "label": "the 1-word cooldown (15 s) over; the console has no command to end it", "cmd": "wait", "seconds": 16 },
+
+    { "label": "the second shout: Z held 1.5 s, all three words", "cmd": "asr.keyhold", "key": "z", "seconds": 1.5 },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "Skyrim's log: the second shout too", "cmd": "log", "lines": 200, "match": "thuum: Unrelenting Force with \\d words? \\(unrelenting-force\\)", "expect": "lines.length >= 2" },
+
+    { "label": "CJ said the table's line both times (bank 700, sound 63)", "cmd": "asr.salog", "lines": 400, "match": "CJ shouts \\(Unrelenting Force, \\d words?: its 1-word lines\\), bank 700 sound 63$", "expect": "lines.length >= 2" },
+    { "label": "and never another line for it", "cmd": "asr.salog", "lines": 400, "match": "CJ shouts \\(Unrelenting Force[^)]*\\), bank (?!700 sound 63$)", "expect": "lines.length == 0" }
+  ]
+}
