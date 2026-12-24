@@ -8,6 +8,7 @@
 #include "body.h"
 #include "camera.h"
 #include "cheats.h"
+#include "cleo_scripts.h"
 #include "collision/CollisionSampler.h"
 #include "debug/HitTest.h"
 #include "debug/LoadTest.h"
@@ -2179,6 +2180,10 @@ namespace AhShitRim::PlayerSync
         SKSE::log::info("player sync: the dev vehicle keys (; picks, ' spawns) are {} ([Debug] VehicleKeys={}), {} picks{} ([Debug] Vehicles={}), the first {}",
             state.devKeys ? "on" : "off", devKeys.empty() ? "unset" : devKeys, state.devPicker.Count(), devList.empty() ? " built in" : "",
             devList.empty() ? "unset" : devList, VehicleKinds::Label(state.devPicker.Current()));
+        const auto cleo = Ini::Value("Experimental", "CleoScripts");
+        state.input.SetCleoScripts(CleoScripts::Enabled(cleo));
+        SKSE::log::info("player sync: CLEO scripts in San Andreas are {} ([Experimental] CleoScripts={} in {}, experimental)",
+            CleoScripts::Enabled(cleo) ? "ON" : "off", cleo.empty() ? "unset" : cleo, Ini::kPath);
         Balance::OnDataLoaded();
         Arms::OnDataLoaded();
         CheatCodes::OnDataLoaded();
@@ -2220,6 +2225,15 @@ namespace AhShitRim::PlayerSync
     }
 
     bool DebugOwned() { return state.owned; }
+
+    bool DebugCleoScripts(int a_set)
+    {
+        if (a_set >= 0) {
+            state.input.SetCleoScripts(a_set != 0);
+            SKSE::log::info("player sync: test: CLEO scripts in San Andreas {}", a_set ? "ON" : "off");
+        }
+        return state.input.CleoScripts();
+    }
 
     const char* DebugControl() { return Scene::NameOf(state.control); }
 

@@ -18,7 +18,7 @@
 namespace AhShitRim::Protocol
 {
     inline constexpr std::uint32_t kMagic = 0x4D525341;  // "ASRM" in memory
-    inline constexpr std::uint32_t kProtocolVersion = 40;
+    inline constexpr std::uint32_t kProtocolVersion = 41;
 
     // Shared memory section, per Windows session. Whichever game starts first creates it.
     inline constexpr const wchar_t* kMappingName = L"Local\\AhShitRim.Link";
@@ -130,6 +130,7 @@ namespace AhShitRim::Protocol
     inline constexpr std::uint32_t kInputWastedCamera = 0x40;  // InputState.flags (v14), with kInputWasted: San Andreas's death camera rises over him
     inline constexpr std::uint32_t kInputBusted = 0x80;     // InputState.flags (v22): Busted, CJ is arrested: dragged out of the car he is in (the driver's door), knocked off a bike, or on foot his hands up
     inline constexpr std::uint32_t kInputHostileNear = 0x100;  // InputState.flags (v29): a hostile actor in combat with the player is within 20 m; CJ sprinting then is chased (protocol/cpp/situations.h)
+    inline constexpr std::uint32_t kInputCleoScripts = 0x200;  // InputState.flags (v41): [Experimental] CleoScripts is on in Skyrim's ini, CJ has the player: San Andreas runs the player's CLEO scripts (protocol/cpp/cleo_scripts.h)
 
     inline constexpr std::uint32_t kButtonSprint = 0x1;  // InputState.buttons, held
     inline constexpr std::uint32_t kButtonJump = 0x2;
