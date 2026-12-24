@@ -10,6 +10,7 @@
 #include "debug/LoadTest.h"
 #include "debug/StreamTest.h"
 #include "hud/Overlay.h"
+#include "hud/RadarScene.h"
 #include "hud/SaHud.h"
 #include "hud/SkyrimMessages.h"
 #include "hud/WorldMap.h"
@@ -18,6 +19,7 @@
 #include "link/LinkService.h"
 #include "player/Activation.h"
 #include "player/Arms.h"
+#include "player/Ground.h"
 #include "player/Headlights.h"
 #include "player/LockOn.h"
 #include "player/Missions.h"
@@ -258,48 +260,7 @@ namespace AhShitRim::TestKit
         // Skyrim's ground under a point: what a ray down through the line-of-sight layer hits first, from a_above units above
         // it to a_below below: the land and the statics on it (the cobbles of a village), not what grows or stands on it
         // (trees, bushes, clutter, people), which the ray goes on through.
-        std::optional<float> GroundUnder(const RE::NiPoint3& a_at, float a_above = 20.0f, float a_below = 600.0f)
-        {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            auto* cell = player ? player->GetParentCell() : nullptr;
-            auto* bhk = cell ? cell->GetbhkWorld() : nullptr;
-            auto* world = bhk ? bhk->GetWorld1() : nullptr;
-            if (!world) {
-                return std::nullopt;
-            }
-            RE::BSReadLockGuard lock(bhk->worldLock);
-            const float         scale = RE::bhkWorld::GetWorldScale();
-            const float         bottom = a_at.z - a_below;
-            float               top = a_at.z + a_above;
-            for (int pass = 0; pass < 8 && top > bottom; pass++) {
-                RE::hkpWorldRayCastInput input;
-                input.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
-                input.from = RE::hkVector4(a_at.x * scale, a_at.y * scale, top * scale, 0.0f);
-                input.to = RE::hkVector4(a_at.x * scale, a_at.y * scale, bottom * scale, 0.0f);
-                RE::hkpWorldRayCastOutput output;
-                world->CastRay(input, output);
-                if (!output.HasHit()) {
-                    return std::nullopt;
-                }
-                const float z = top + (bottom - top) * output.hitFraction;
-                switch (output.rootCollidable ? output.rootCollidable->GetCollisionLayer() : RE::COL_LAYER::kUnidentified) {
-                case RE::COL_LAYER::kTrees:
-                case RE::COL_LAYER::kClutter:
-                case RE::COL_LAYER::kProps:
-                case RE::COL_LAYER::kDebrisSmall:
-                case RE::COL_LAYER::kDebrisLarge:
-                case RE::COL_LAYER::kBiped:
-                case RE::COL_LAYER::kDeadBip:
-                case RE::COL_LAYER::kCharController:
-                case RE::COL_LAYER::kTransparent:
-                case RE::COL_LAYER::kTransparentSmall:
-                    top = z - 1.0f;
-                    continue;
-                default: return z;
-                }
-            }
-            return std::nullopt;
-        }
+        std::optional<float> GroundUnder(const RE::NiPoint3& a_at, float a_above = 20.0f, float a_below = 600.0f) { return Ground::Under(a_at, a_above, a_below); }
 
         RE::NiNode* WorldScene()
         {
@@ -1087,12 +1048,11 @@ namespace AhShitRim::TestKit
                         { "handbrake", (buttons & Protocol::kButtonHandbrake) != 0 }, { "steer", steer } };
                 });
 
-            SkseTestKit::AddCommand("asr.map", "[what] [name] [value]",
-                "The world map spike (a picture under the map's markers). what: state (default), open, close; quad [x= y= half= z= "
-                "marker=Whiterun] or radar draws it (after=true draws over the markers instead, grid= cells a side), off stops; "
-                "set <name> <value> overrides a setting until restore or the map closes; camera [pitch=] [min=] [max=] sets the "
-                "map camera's data (read as the map opens) until restore or the map closes; settings [match] lists them; markers "
-                "[match]; project x= y= z= (the map camera's screen pixels); cursor <marker> puts the menu cursor on a marker",
+            SkseTestKit::AddCommand("asr.map", "[what] [name]",
+                "Skyrim's world map and the territory map on it. what: state (default: whether the last frame showed the territory map "
+                "(picture), the zones on it, the local map, the map's worldspace, the camera and Tamriel's camera data), open, close; "
+                "markers [match] with where they are on the screen and on the picture (off: the farthest apart, pixels); project x= y= z= (the map camera's screen pixels); cursor <marker> "
+                "(or x= y= z=) puts the menu cursor there; waypoint: the player's own marker",
                 [](Call& a_call) -> Json {
                     const auto what = a_call.Text("what", "state");
                     const auto round = [](float a_value) { return std::round(a_value * 10.0f) / 10.0f; };
@@ -1102,120 +1062,66 @@ namespace AhShitRim::TestKit
                         }
                         return JsonObject{ { what == "open" ? "opening" : "closing", true } };
                     }
-                    if (what == "quad" || what == "radar" || what == "off") {
-                        WorldMap::Area area;
-                        if (what == "quad") {
-                            float x = 0, y = 0, z = 0;
-                            if (a_call.Has("x")) {
-                                x = static_cast<float>(a_call.Number("x"));
-                                y = static_cast<float>(a_call.Number("y"));
-                                z = static_cast<float>(a_call.Number("z", 0.0));
-                            } else {
-                                const auto markers = WorldMap::Markers(a_call.Text("marker", "Whiterun"));
-                                if (markers.empty()) {
-                                    throw Error("no such marker on the open map (give x= y=, or open the map first)");
-                                }
-                                x = markers.front().x;
-                                y = markers.front().y;
-                                z = static_cast<float>(a_call.Number("z", markers.front().z));
-                            }
-                            const auto half = static_cast<float>(a_call.Number("half", 6000.0));
-                            area = { x - half, y + half, x + half, y - half, z };
-                        } else {
-                            if (what == "radar") {
-                                std::uint32_t texture = 0;
-                                if (!SaHud::RadarMap(texture, area.left, area.top, area.right, area.bottom)) {
-                                    throw Error("no radar map (radar-map.png isn't loaded)");
-                                }
-                            }
-                            area.z = static_cast<float>(a_call.Number("z", 0.0));
-                        }
-                        WorldMap::SetPicture(what == "quad" ? WorldMap::Picture::Quad : what == "radar" ? WorldMap::Picture::Radar : WorldMap::Picture::Off, area,
-                            a_call.Flag("after", false), static_cast<int>(a_call.Number("grid", 16.0)));
-                        return JsonObject{ { "picture", what }, { "left", round(area.left) }, { "top", round(area.top) }, { "right", round(area.right) },
-                            { "bottom", round(area.bottom) }, { "z", round(area.z) } };
-                    }
-                    if (what == "set") {
-                        const auto now = WorldMap::Override(a_call.Text("name"), a_call.Text("value"));
-                        if (!now) {
-                            throw Error("the map isn't open, there's no such setting, or the value doesn't fit its type");
-                        }
-                        return JsonObject{ { "now", *now } };
-                    }
-                    if (what == "camera") {
-                        WorldMap::CameraData data;
-                        if (a_call.Has("pitch")) {
-                            data.pitch = static_cast<float>(a_call.Number("pitch"));
-                        }
-                        if (a_call.Has("min")) {
-                            data.minHeight = static_cast<float>(a_call.Number("min"));
-                        }
-                        if (a_call.Has("max")) {
-                            data.maxHeight = static_cast<float>(a_call.Number("max"));
-                        }
-                        const auto now = WorldMap::SetCameraData(data);
-                        if (!now) {
-                            throw Error("no worldspace (the map's, or the player's)");
-                        }
-                        return JsonObject{ { "now", *now } };
-                    }
-                    if (what == "restore") {
-                        WorldMap::Restore();
-                        return JsonObject{ { "restored", true } };
-                    }
-                    if (what == "settings") {
-                        JsonArray out;
-                        for (auto& line : WorldMap::Settings(a_call.Text("name", "Map"))) {
-                            out.push_back(line);
-                        }
-                        return JsonObject{ { "settings", out } };
-                    }
                     if (what == "markers") {
                         JsonArray out;
+                        float     off = 0.0f;  // how far the worst marker stands from its place on the picture, pixels
                         for (const auto& marker : WorldMap::Markers(a_call.Text("name"))) {
                             JsonObject entry{ { "name", marker.name }, { "x", round(marker.x) }, { "y", round(marker.y) }, { "z", round(marker.z) }, { "type", marker.type } };
-                            if (const auto at = WorldMap::Project(marker.x, marker.y, marker.z)) {
+                            // The same place on the picture, which lies at sea level.
+                            const auto at = WorldMap::Project(marker.x, marker.y, marker.z), flat = WorldMap::Project(marker.x, marker.y, 0.0f);
+                            if (at && flat) {
                                 entry.Set("screenX", round(at->x));
                                 entry.Set("screenY", round(at->y));
+                                entry.Set("pictureX", round(flat->x));
+                                entry.Set("pictureY", round(flat->y));
+                                off = (std::max)(off, std::hypot(at->x - flat->x, at->y - flat->y));
                             }
                             out.push_back(entry);
                         }
-                        return JsonObject{ { "markers", out } };
+                        return JsonObject{ { "off", round(off) }, { "markers", out } };
                     }
-                    if (what == "project") {
-                        const auto at = WorldMap::Project(static_cast<float>(a_call.Number("x")), static_cast<float>(a_call.Number("y")), static_cast<float>(a_call.Number("z", 0.0)));
+                    if (what == "waypoint") {
+                        auto*      player = RE::PlayerCharacter::GetSingleton();
+                        const auto marker = player ? player->GetInfoRuntimeData().playerMapMarker.get() : nullptr;
+                        if (!marker) {
+                            return JsonObject{ { "set", false } };
+                        }
+                        const auto at = marker->GetPosition();
+                        return JsonObject{ { "set", true }, { "x", round(at.x) }, { "y", round(at.y) }, { "z", round(at.z) } };
+                    }
+                    if (what == "project" || what == "cursor") {
+                        RE::NiPoint3 world{ static_cast<float>(a_call.Number("x", 0.0)), static_cast<float>(a_call.Number("y", 0.0)), static_cast<float>(a_call.Number("z", 0.0)) };
+                        if (what == "cursor" && !a_call.Has("x")) {
+                            const auto markers = WorldMap::Markers(a_call.Text("name"));
+                            if (markers.empty()) {
+                                throw Error("no such marker on the open map");
+                            }
+                            world = { markers.front().x, markers.front().y, markers.front().z };
+                        }
+                        const auto at = WorldMap::Project(world.x, world.y, world.z);
                         if (!at) {
                             throw Error("the map isn't open, or the point is behind its camera");
                         }
+                        if (what == "cursor") {
+                            auto* cursor = RE::MenuCursor::GetSingleton();
+                            if (!cursor) {
+                                throw Error("no menu cursor");
+                            }
+                            cursor->GetRuntimeData().cursorPosX = at->x;
+                            cursor->GetRuntimeData().cursorPosY = at->y;
+                        }
                         return JsonObject{ { "x", round(at->x) }, { "y", round(at->y) }, { "depth", at->depth } };
                     }
-                    if (what == "cursor") {
-                        const auto markers = WorldMap::Markers(a_call.Text("name"));
-                        auto*      cursor = RE::MenuCursor::GetSingleton();
-                        const auto at = markers.empty() ? std::nullopt : WorldMap::Project(markers.front().x, markers.front().y, markers.front().z);
-                        if (!cursor || !at) {
-                            throw Error("no such marker on the open map's screen");
-                        }
-                        cursor->GetRuntimeData().cursorPosX = at->x;
-                        cursor->GetRuntimeData().cursorPosY = at->y;
-                        return JsonObject{ { "marker", markers.front().name }, { "x", round(at->x) }, { "y", round(at->y) } };
-                    }
                     if (what != "state") {
-                        throw Error("what is state, open, close, quad, radar, off, set, camera, restore, settings, markers, project or cursor");
+                        throw Error("what is state, open, close, markers, waypoint, project or cursor");
                     }
                     const auto d = WorldMap::DebugState();
-                    JsonArray  overrides;
-                    for (auto& line : d.overrides) {
-                        overrides.push_back(line);
-                    }
-                    JsonObject out{ { "hooked", d.hooked }, { "open", d.open }, { "postDisplays", d.postDisplays }, { "preDisplays", d.preDisplays },
-                        { "drawn", d.drawn }, { "shapes", d.shapes }, { "cameraFound", d.cameraFound }, { "cameraIsWorldRoot", d.cameraIsWorldRoot },
+                    JsonObject out{ { "hooked", d.hooked }, { "open", d.open }, { "picture", d.picture }, { "zones", d.zones }, { "pictures", d.pictures },
+                        { "localMap", d.localMap }, { "flat", d.flat }, { "worldSpace", d.worldSpace }, { "state", d.state },
                         { "camera", JsonObject{ { "x", round(d.cameraX) }, { "y", round(d.cameraY) }, { "z", round(d.cameraZ) } } },
-                        { "forward", JsonObject{ { "x", d.forwardX }, { "y", d.forwardY }, { "z", d.forwardZ } } },
-                        { "state", d.state }, { "statePosition", JsonObject{ { "x", round(d.stateX) }, { "y", round(d.stateY) }, { "z", round(d.stateZ) } } },
-                        { "target", JsonObject{ { "width", d.targetWidth }, { "height", d.targetHeight }, { "format", d.targetFormat }, { "depth", d.targetDepth },
-                                        { "viewportWidth", d.viewportWidth }, { "viewportHeight", d.viewportHeight } } },
-                        { "overrides", overrides } };
+                        { "forward", JsonObject{ { "x", d.forwardX }, { "y", d.forwardY }, { "z", d.forwardZ } } }, { "north", d.north },
+                        { "data", JsonObject{ { "pitch", d.pitch }, { "min", d.minHeight }, { "max", d.maxHeight }, { "held", d.cameraHeld } } },
+                        { "target", JsonObject{ { "width", d.targetWidth }, { "height", d.targetHeight }, { "format", d.targetFormat } } } };
                     if (auto* cursor = RE::MenuCursor::GetSingleton()) {
                         out.Set("cursor", JsonObject{ { "x", round(cursor->GetRuntimeData().cursorPosX) }, { "y", round(cursor->GetRuntimeData().cursorPosY) } });
                     }
@@ -1612,7 +1518,7 @@ namespace AhShitRim::TestKit
 
             SkseTestKit::AddCommand("asr.crewstats", "[reset=<bool>]",
                 "The crew's counters since the last reset: Skyrim subtitles of theirs taken off and voice handles stopped (Hush), puts "
-                "of the follow package, gear taken off, and everyone a follower has had as his target (targeted, refs)",
+                "of the follow package, gear taken off, and everyone a homie has had as his target (targeted, refs)",
                 [](Call& a_call) -> Json {
                     const auto stats = Homies::DebugStatsOf(a_call.Flag("reset", false));
                     JsonArray  targeted;
@@ -2665,10 +2571,12 @@ namespace AhShitRim::TestKit
             // (hud/SkyrimMessages: counts since the game started, the last of each).
             SkseTestKit::AddCommand("asr.hud", "",
                 "San Andreas's zone name, vehicle name and help box as drawn last frame (text, alpha 0 to 1, phase), and Skyrim's HUD messages "
-                "restyled or hidden so far (zones, helps, hidden, the last of each and the rule it went by), and the player's Skyrim location",
+                "restyled or hidden so far (zones, helps, hidden, the last of each and the rule it went by), the quests with targets (questsRunning) and "
+                "those on the radar (questsShown), and the player's Skyrim location",
                 [](Call&) -> Json {
                     const auto text = SaHud::DebugTexts();
                     const auto counts = SkyrimMessages::DebugCounted();
+                    const auto quests = RadarScene::DebugQuestCount();
                     auto*      player = RE::PlayerCharacter::GetSingleton();
                     auto*      location = player ? player->GetCurrentLocation() : nullptr;
                     std::string where = location && location->GetName() ? location->GetName() : "";
@@ -2677,7 +2585,7 @@ namespace AhShitRim::TestKit
                         { "help", text.help }, { "helpAlpha", Round(text.helpAlpha) }, { "zones", counts.zones }, { "helps", counts.helps },
                         { "hidden", counts.hidden }, { "lastZone", counts.lastZone }, { "lastHelp", counts.lastHelp },
                         { "lastHidden", counts.lastHidden }, { "lastRule", counts.lastRule }, { "kept", counts.kept }, { "lastKept", counts.lastKept },
-                        { "restyled", SkyrimMessages::Restyled() }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
+                        { "restyled", SkyrimMessages::Restyled() }, { "questsRunning", quests.running }, { "questsShown", quests.shown }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
                 });
 
             SkseTestKit::AddCommand("asr.restyle", "[on=<bool>]",
@@ -3690,12 +3598,16 @@ namespace AhShitRim::TestKit
 
             // Grove Street's turf (player/Turf.h): what it holds, one place in detail, taking a place or letting it all go.
             // scenarios/turf.json drives it.
-            SkseTestKit::AddCommand("asr.turf", "[location] [take=<bool>] [clear=<bool>] [days=<n>] [fresh=<bool>]",
-                "Grove Street's turf: how many places there are to take, the zones and places held, and the help box's text. With a "
+            SkseTestKit::AddCommand("asr.turf", "[location] [take=<bool>] [attack=<bool>] [clear=<bool>] [days=<n>] [hours=<n>] [fresh=<bool>]",
+                "Grove Street's turf: how many places there are to take, the zones and places held, the green squares (squares: the zones held, and of the rest the "
+                "cities by a Thane title and the gaps filled), and the help box's text. With a "
                 "location (its name, a form id, or here: the player's) that place too: its zone, map marker, cleared, held, NeverResets "
                 "on all its encounter zones, whose it was, and the living and dead actors in the player's cell. take=true takes it as if CJ "
-                "had cleared it, clear=true lets every zone go first, days= moves Skyrim's clock that many days on, fresh=true has the crew's spots "
-                "fill in view for 3 s (as after a handover). With homies, the crew's homies made (standing and following)",
+                "had cleared it, attack=true starts a counter-attack on its zone (it has to be held) as the clock would, clear=true lets every zone "
+                "go first, and every Thane title (asr.crew thanes=-1 has the game's own back), days= and hours= move Skyrim's clock that long on (the attack clock runs on it while CJ has the player), fresh=true has "
+                "the crew's spots fill in view for 3 s (as after a handover). With homies, the crew's homies made (standing and following), and "
+                "attack: the counter-attack on now (its place, zone, game hours left, whether CJ is near enough for the waves, how many of "
+                "how many came and how many of them stand), the hours to the next one, the seconds of play it takes too (rest) and the zone attacked last",
                 [](Call& a_call) -> Json {
                     if (a_call.Flag("clear", false)) {
                         Turf::DebugClear();
@@ -3704,15 +3616,18 @@ namespace AhShitRim::TestKit
                         Homies::DebugFresh();
                     }
                     auto* calendar = RE::Calendar::GetSingleton();
-                    if (a_call.Has("days")) {
+                    if (a_call.Has("days") || a_call.Has("hours")) {
                         if (!calendar || !calendar->gameDaysPassed) {
                             throw Error("no calendar yet");
                         }
-                        const double days = a_call.Number("days");
+                        const double days = (a_call.Has("days") ? a_call.Number("days") : 0.0) + (a_call.Has("hours") ? a_call.Number("hours") / 24.0 : 0.0);
                         if (days <= 0.0 || days > 400.0) {
-                            throw Error("days goes from just over 0 to 400");
+                            throw Error("days and hours together go from just over 0 to 400 days");
                         }
-                        calendar->gameDaysPassed->value += static_cast<float>(days);
+                        // Skyrim works the days passed out of its own running total (rawDaysPassed) every frame, so a jump has to
+                        // move that and nothing else: with the days passed or the hour moved too it was counted twice, or taken back
+                        // over midnight. The hour of day stays where it was (the days passed move, as a wait's would).
+                        calendar->rawDaysPassed += static_cast<float>(days);
                     }
                     const auto describe = [](const Turf::DebugPlace& a_place) {
                         JsonArray bases;
@@ -3757,6 +3672,11 @@ namespace AhShitRim::TestKit
                             out["taken"] = taken == Turf::Taken::Zone ? "zone" : taken == Turf::Taken::Place ? "place" : "already";
                             Turf::DebugFind(location->GetFormID(), place);
                         }
+                        if (a_call.Flag("attack", false)) {
+                            if (!Turf::DebugStartAttack(location->GetFormID())) {
+                                throw Error(std::format("{} isn't held: take it first", place.name));
+                            }
+                        }
                         out["place"] = describe(place);
                         int   alive = 0, dead = 0;
                         auto* cell = player ? player->GetParentCell() : nullptr;
@@ -3785,7 +3705,49 @@ namespace AhShitRim::TestKit
                     out["zones"] = static_cast<int>(zones.size());
                     out["held"] = std::move(held);
                     out["squares"] = static_cast<int>(Turf::Squares().size());
+                    out["cities"] = Turf::DebugPainted(Turf::Paint::City);
+                    out["gaps"] = Turf::DebugPainted(Turf::Paint::Gap);
+                    const auto squares = Turf::Squares();
+                    out["attackedSquares"] = static_cast<int>(std::ranges::count_if(squares, [](const Turf::Square& a_square) { return a_square.attacked; }));
+                    const auto attack = Turf::DebugAttackNow();
+                    JsonArray  them;  // theirs standing: whom they fight, and how many homies see them (of about), the nearest's distance
+                    for (const auto id : attack.standing) {
+                        auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                        if (!actor) {
+                            continue;
+                        }
+                        const auto sights = Homies::DebugSightsOf(actor);
+                        double     nearest = -1.0;
+                        int        see = 0, aim = 0;
+                        for (const auto& sight : sights) {
+                            nearest = nearest < 0.0 ? sight.metres : (std::min)(nearest, static_cast<double>(sight.metres));
+                            see += sight.sees ? 1 : 0;
+                            aim += sight.targets ? 1 : 0;
+                        }
+                        auto* target = actor->GetActorRuntimeData().currentCombatTarget.get().get();
+                        auto* player = RE::PlayerCharacter::GetSingleton();
+                        const auto* arms = actor->GetEquippedObject(false);
+                        them.emplace_back(JsonObject{ { "ref", SkseTestKit::FormId(id) }, { "inCombat", actor->IsInCombat() },
+                            { "target", target ? (target == player ? std::string("player") : Homies::IsHomie(target) ? std::string("homie") : SkseTestKit::FormId(target->GetFormID())) : std::string() },
+                            { "metresToCj", Round(actor->GetPosition().GetDistance(player->GetPosition()) * Pose::kMetersPerUnit) },
+                            { "metresToHomie", Round(nearest) }, { "seenBy", see }, { "targetOf", aim }, { "health", Round(actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth)) }, { "arms", arms ? std::string(arms->GetName()) : std::string() },
+                            { "at", JsonArray{ std::round(actor->GetPositionX()), std::round(actor->GetPositionY()), std::round(actor->GetPositionZ()) } } });
+                    }
+                    out["attack"] = JsonObject{ { "on", attack.on }, { "location", SkseTestKit::FormId(attack.location) }, { "name", attack.name },
+                        { "zone", JsonArray{ attack.zone.x, attack.zone.y } }, { "hoursLeft", Round(attack.hoursLeft) },
+                        { "hoursToNext", Round(attack.hoursToNext) }, { "fighting", attack.fighting }, { "waves", attack.waves },
+                        { "launched", attack.launched }, { "alive", attack.alive }, { "toBring", attack.toBring }, { "made", attack.made }, { "them", std::move(them) },
+                        { "ground", attack.ground }, { "broughtBack", attack.broughtBack }, { "farthest", Round(attack.farthest) },
+                        { "last", !attack.recent.empty() ? Json(JsonArray{ attack.recent.front().x, attack.recent.front().y }) : Json() }, { "rest", Round(attack.rest) },
+                        { "blip", Turf::Attacked() ? Json(Turf::Attacked()->name) : Json() } };
                     out["homies"] = Homies::DebugCount(false);
+                    const auto feet = Homies::DebugFeetNow();
+                    JsonArray each;
+                    for (const auto& line : feet.each) {
+                        each.emplace_back(line);
+                    }
+                    out["feet"] = JsonObject{ { "each", std::move(each) }, { "apart", Round(feet.apart) }, { "walking", feet.walking }, { "walks", feet.walks }, { "arrived", feet.arrived },
+                        { "atPost", feet.atPost } };
                     out["help"] = SaHud::DebugHelp();
                     out["daysPassed"] = calendar ? Json(calendar->GetDaysPassed()) : Json(nullptr);
                     return out;

@@ -136,7 +136,8 @@ namespace AhShitRim::HudMessages
         { "sRemoveCrimeGold", Action::Hide, "bounty removed from" },
         { "sGotAwayWithStealing", Action::Hide, "got away with stealing" },
         // What matters: what CJ can't do, in the help box. Any notification nothing here matches goes there
-        // too; these are named so the log says which it was, and so a longer one wins over a word above.
+        // too; these are named so the log says which it was, so a longer one wins over a word above, and so they show
+        // at once (Answers).
         { "sNoFastTravelHostileActorsNear", Action::Help, "You cannot fast travel when enemies are nearby." },
         { "sNoFastTravelCombat", Action::Help, "You cannot fast travel during combat!" },
         { "sNoFastTravelAlarm", Action::Help, "You cannot fast travel while guards are pursuing you." },
@@ -144,12 +145,29 @@ namespace AhShitRim::HudMessages
         { "sNoFastTravelCell", Action::Help, "You cannot fast travel from this location." },
         { "sNoFastTravelScriptBlock", Action::Help, "Fast travel is currently unavailable from this location." },
         { "sNoFastTravelOverencumbered", Action::Help, "You cannot fast travel while overencumbered." },
+        { "sNoFastTravelUndiscovered", Action::Help, "You have not discovered this location yet." },
+        { "sNoFastTravelInAir", Action::Help, "You can't fast travel while jumping or falling." },
         { "sImpossibleLock", Action::Help, "This lock cannot be picked. It requires a key to open." },
         { "sOutOfLockpicks", Action::Help, "You are out of lockpicks." },
         { "sLockpickInsufficientPerks", Action::Help, "You lack the required perk to pick this lock." },
         { "sNoLockPickIfCrimeAlert", Action::Help, "You can't pick a lock while being pursued by guards." },
         { "sNoWaitHostileActorsNear", Action::Help, "You cannot wait when enemies are nearby." },
+        { "sNoWaitDefault", Action::Help, "You cannot wait at this time." },
+        { "sNoWaitTrespass", Action::Help, "You cannot wait while trespassing." },
+        { "sNoWaitWarnToLeave", Action::Help, "You cannot wait while being asked to leave." },
+        { "sNoWaitInAir", Action::Help, "You cannot wait in the air." },
+        { "sNoWaitInCell", Action::Help, "You cannot wait in this location." },
+        { "sNoWaitTakingHealthDamage", Action::Help, "You cannot wait while taking health damage." },
+        { "sNoWaitWhileAlarm", Action::Help, "You cannot wait while guards are pursuing you." },
         { "sNoSleepHostileActorsNear", Action::Help, "You cannot sleep when enemies are nearby." },
+        { "sNoSleepDefault", Action::Help, "You cannot sleep at this time." },
+        { "sNoSleepTrespass", Action::Help, "You cannot sleep while trespassing." },
+        { "sNoSleepWarnToLeave", Action::Help, "You cannot sleep while being asked to leave." },
+        { "sNoSleepInAir", Action::Help, "You cannot sleep in the air." },
+        { "sNoSleepInCell", Action::Help, "You cannot sleep in this location." },
+        { "sNoSleepTakingHealthDamage", Action::Help, "You cannot sleep while taking health damage." },
+        { "sNoSleepWhileAlarm", Action::Help, "You cannot sleep while guards are pursuing you." },
+        { "sNoSleepInOwnedBed", Action::Help, "You cannot sleep in an owned bed." },
         { "sItemTooHeavy", Action::Help, "The item is too heavy to carry." },
         { "sCombatCannotActivate", Action::Help, "You cannot use this while in combat." },
         { "sPlayerLeavingBorderRegion", Action::Help, "You cannot go that way." },
@@ -286,6 +304,8 @@ namespace AhShitRim::HudMessages
         std::string_view rule;  // the matching setting or type, for the log
     };
 
+    inline constexpr std::string_view kNoRule = "no rule";
+
     // What becomes of a HUD message of a_type with a_text. A notification goes by the longest pattern it
     // matches, the help box when none does; an empty one is hidden.
     inline Verdict Classify(int a_type, std::string_view a_text, const std::vector<Pattern>& a_patterns)
@@ -309,9 +329,16 @@ namespace AhShitRim::HudMessages
             }
         }
         if (!best) {
-            return { Action::Help, "no rule" };
+            return { Action::Help, kNoRule };
         }
         return { best->action, best->name };
+    }
+
+    // Whether it's Skyrim's answer to what the player just tried ("You cannot wait in the air."): the notifications
+    // named above for the help box. It shows at once; any other waits its turn (help_queue.h).
+    inline bool Answers(int a_type, const Verdict& a_verdict)
+    {
+        return a_type == Types::kNotification && a_verdict.action == Action::Help && a_verdict.rule != kNoRule;
     }
 
     // A verdict under [Hud] RestyleSkyrimText. Off (a_restyle false), Skyrim's own text stays in Skyrim's HUD and

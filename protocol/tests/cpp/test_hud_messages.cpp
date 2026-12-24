@@ -152,3 +152,17 @@ TEST_CASE("RestyleSkyrimText=0 leaves Skyrim's text to Skyrim's HUD; hidden stay
     CHECK(under("", Types::kNotification, false) == Action::Hide);
     CHECK(ForSkyrimText(Classify(Types::kShowLocationName, "Riverwood", patterns), false).rule == "RestyleSkyrimText=0");
 }
+
+TEST_CASE("Skyrim's refusals are answers, which show at once; autosaves and mods' texts wait their turn")
+{
+    const auto patterns = EnglishPatterns();
+    const auto answers = [&](const char* a_text) { return Answers(Types::kNotification, Classify(Types::kNotification, a_text, patterns)); };
+    CHECK(answers("You cannot wait in the air."));
+    CHECK(answers("You cannot wait when enemies are nearby."));
+    CHECK(answers("You cannot sleep in an owned bed."));
+    CHECK(answers("You can't fast travel while jumping or falling."));
+    CHECK_FALSE(answers("Autosaving..."));
+    CHECK_FALSE(answers("The Jarl wants to see you."));
+    CHECK_FALSE(answers("You feel refreshed."));  // hidden
+    CHECK_FALSE(Answers(Types::kDragonSoulAbsorbed, Classify(Types::kDragonSoulAbsorbed, "", patterns)));
+}

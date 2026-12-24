@@ -4,7 +4,7 @@
 
 // What San Andreas's radar shows (#900), gathered from Skyrim every frame while San Andreas has the
 // player: where CJ is, whether the map is of the space he's in, and the blips. The player's own map
-// marker, the quest targets Skyrim's compass points to (through the door that leads to them, when
+// marker, the active quests' targets Skyrim's compass points to (through the door that leads to them, when
 // they're in another cell or worldspace, as the compass does), Ammu-Nation at the blacksmiths who keep
 // one (protocol/cpp/shop.h) and whoever is fighting the player. SaHud draws it (protocol/cpp/radar.h).
 namespace AhShitRim::RadarScene
@@ -26,4 +26,11 @@ namespace AhShitRim::RadarScene
 
     // a_mapWorld is the worldspace the map is of (Tamriel's form id).
     void Gather(RE::PlayerCharacter* a_player, RE::FormID a_mapWorld, Scene& a_out);
+
+    // For the test kit (asr.hud): the quests with targets now, and those of them on the radar (active in the journal).
+    struct DebugQuests
+    {
+        int running = 0, shown = 0;
+    };
+    DebugQuests DebugQuestCount();
 }

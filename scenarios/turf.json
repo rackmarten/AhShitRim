@@ -22,7 +22,8 @@
     { "cmd": "wait", "seconds": 4 },
     { "label": "taken: the zone, NeverResets, whose it was", "cmd": "asr.turf", "location": "here",
       "expect": ["alive == 0", "place.cleared == true", "place.held == true", "place.neverResets == true", "place.bases.length >= 1",
-                 "zones == 1", "squares == 1", "help contains Grove Street took"] },
+                 "zones == 1", "squares == 1"] },
+    { "label": "the help box says so, after what else there is to say", "cmd": "wait", "until": "help contains Grove Street took", "for": "asr.turf", "timeout": 30 },
 
     { "label": "Skyrim takes the player for the trip", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
     { "label": "out to the mine's map marker", "cmd": "console", "command": "player.moveto 000B6CDF" },

@@ -16,6 +16,7 @@
 #include "hud/Overlay.h"
 #include "hud/SaHud.h"
 #include "hud/SkyrimMessages.h"
+#include "hud/WorldMap.h"
 #include "input.h"
 #include "knock.h"
 #include "look_sensitivity.h"
@@ -759,6 +760,7 @@ namespace AhShitRim::PlayerSync
             state.control = Scene::Control::Cj;
             Vitals::OnRelease(RE::PlayerCharacter::GetSingleton());
             Looting::SetHandedOver(false);
+            WorldMap::OnRelease();
             Police::OnRelease();
             CollisionSampler::Stop();
             Activation::Clear();
@@ -836,11 +838,13 @@ namespace AhShitRim::PlayerSync
                 camera->ForceFirstPerson();
             }
             state.owned = true;
+            state.resumePending = false;  // F10 was quicker than the loaded save's own handover: it isn't owed any more, or it came once CJ let go
             state.control = Scene::Control::Cj;
             state.down.Reset();
             state.crafting = {};
             Vitals::OnTakeOver(a_player);
             Looting::SetHandedOver(true);
+            WorldMap::OnTakeOver();
             state.haveCameraOffset = false;
             state.voiceRecovery = a_player->GetVoiceRecoveryTime();  // a cooldown already running isn't a shout
             AnchorAt(a_player);
@@ -1844,7 +1848,9 @@ namespace AhShitRim::PlayerSync
                 const float since = shown == std::chrono::steady_clock::time_point{} ? 1e9f : std::chrono::duration<float>(now - shown).count();
                 if (Wanted::QuickNag(pressed, since)) {
                     shown = now;
-                    SaHud::ShowHelp("Lose the heat first. You can't quick save or quickload while the law is after you.", 4.0f);
+                    SaHud::ShowHelp(Turf::Attackers() > 0 ? "Finish the fight first. You can't quick save or quickload while Grove Street's turf is under attack."
+                                                          : "Lose the heat first. You can't quick save or quickload while the law is after you.",
+                        4.0f);
                 }
                 return false;
             }
@@ -2213,6 +2219,7 @@ namespace AhShitRim::PlayerSync
         GunRewards::OnGameLoad();
         Respawns::OnGameLoad();
         Turf::OnGameLoad();
+        WorldMap::OnGameLoad();
         Missions::OnGameLoad();
         Release("game loading", true);
         CheatCodes::OnGameLoad();

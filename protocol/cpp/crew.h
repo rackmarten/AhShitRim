@@ -419,7 +419,7 @@ namespace AhShitRim::Crew
         return a_lineOfSight && a_distanceMeters <= RangeOf(a_weapon);
     }
 
-    // Whom the followers shoot: only one already fighting CJ, the crew or the player (its combat target one of them)
+    // Whom the homies shoot: only one already fighting CJ, the crew or the player (its combat target one of them)
     // and standing its ground. That's a bandit or a wolf that comes for them, or anyone CJ attacked first (it fights
     // back), never a passive or neutral one: Skyrim reads a Thalmor patrol walking by as hostile to the player, and
     // the operator's homies opened fire on one from the bike before CJ did. Not one fleeing either (Skyrim's deer

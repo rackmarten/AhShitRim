@@ -19,6 +19,7 @@
 #include "weapons.h"
 
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -127,7 +128,7 @@ namespace AhShitRim::SaHud
             const TextStyle* bigStyle = &kBigMessage;
             std::string      bigWhite;  // a white line under it ("respect +"), "" for none
             bool             bigUnderFade = false;  // "wasted" and "busted" go black with the picture
-            Timed            help;
+            HudHelp::Queue   help;
             Timed            prompt{ {}, 0.0f, 0.0f, 0.15f, 0.25f };  // what E activates, in the help box while no help shows
             Timed            subtitle{ {}, 0.0f, 0.0f, 0.0f, 0.0f };  // San Andreas shows and drops its subtitles at once, no fades
             Timed            radio;
@@ -322,8 +323,11 @@ namespace AhShitRim::SaHud
             }
             // Grove Street's turf over the map, as San Andreas's gang overlay: only Tamriel has zones.
             if (scene.mapped && radar.mapWorld == Turf::kTamriel) {
+                const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
                 for (const auto& square : Turf::Squares()) {
-                    for (const auto& polygon : Radar::AreaOnRadar(screen, view, square.left, square.bottom, square.right, square.top, Radar::kGroveTurf)) {
+                    // The zone under attack blinks between Grove Street's green and the rivals' red.
+                    const auto colour = square.attacked && !Radar::BlinkOn(seconds) ? Radar::kAttackedTurf : Radar::kGroveTurf;
+                    for (const auto& polygon : Radar::AreaOnRadar(screen, view, square.left, square.bottom, square.right, square.top, colour)) {
                         a_frame.Fill(polygon);
                     }
                 }
@@ -515,8 +519,8 @@ namespace AhShitRim::SaHud
                 a_frame.Box(bottom, kBlack);
             }
             if (const float alpha = state.help.Alpha(); alpha > 0.0f) {
-                a_frame.Box(HelpBox(state.values, a_frame.screen, state.help.text), WithAlpha(kHelpBox, alpha));
-                a_frame.Text(kHelp, state.help.text, WithAlpha(kHelp.colour, alpha));
+                a_frame.Box(HelpBox(state.values, a_frame.screen, state.help.Text()), WithAlpha(kHelpBox, alpha));
+                a_frame.Text(kHelp, state.help.Text(), WithAlpha(kHelp.colour, alpha));
             } else if (const float shown = state.prompt.Alpha(); shown > 0.0f) {
                 a_frame.Box(HelpBox(state.values, a_frame.screen, state.prompt.text), WithAlpha(kHelpBox, shown));
                 a_frame.Text(kHelp, state.prompt.text, WithAlpha(kHelp.colour, shown));
@@ -769,8 +773,11 @@ namespace AhShitRim::SaHud
         if (!a_menu) {
             state.markClock += std::clamp(a_delta, 0.0f, 0.25f);
         }
-        for (auto* timed : { &state.missionTitle, &state.big, &state.help, &state.prompt, &state.subtitle, &state.radio }) {
+        for (auto* timed : { &state.missionTitle, &state.big, &state.prompt, &state.subtitle, &state.radio }) {
             timed->Tick(a_delta);
+        }
+        if (state.help.Tick(a_delta)) {
+            PlayHudSound(HudSounds::Sound::DisplayInfo);
         }
         state.drawRadio = a_owned && !a_menu;
         TickFade(a_delta);
@@ -887,7 +894,7 @@ namespace AhShitRim::SaHud
         const auto& zone = state.names.Zone();
         const auto& vehicle = state.names.Vehicle();
         const float help = state.help.Alpha();
-        return { zone.printed, phase(zone.phase), vehicle.printed, phase(vehicle.phase), help > 0.0f ? state.help.text : std::string{}, zone.alpha,
+        return { zone.printed, phase(zone.phase), vehicle.printed, phase(vehicle.phase), help > 0.0f ? state.help.Text() : std::string{}, zone.alpha,
             vehicle.alpha, help };
     }
 
@@ -909,16 +916,16 @@ namespace AhShitRim::SaHud
 
     void HideBigMessage() { state.big.hold = 0.0f; }
 
-    void ShowHelp(std::string a_text, float a_seconds)
+    void ShowHelp(std::string a_text, float a_seconds, HudHelp::Kind a_kind)
     {
         // The one already up starts over too, with its beep (HudSounds::HelpBeeps): every caller shows it once per event.
-        if (HudSounds::HelpBeeps(a_text)) {
+        const bool beeps = HudSounds::HelpBeeps(a_text);
+        if (state.help.Add({ std::move(a_text), a_seconds, a_kind }) && beeps) {
             PlayHudSound(HudSounds::Sound::DisplayInfo);
         }
-        state.help.Show(std::move(a_text), a_seconds);
     }
 
-    std::string DebugHelp() { return state.help.hold > 0.0f ? state.help.text : std::string(); }
+    std::string DebugHelp() { return state.help.Showing() ? state.help.Text() : std::string(); }
 
     void PlayHudSound(HudSounds::Sound a_sound)
     {
@@ -993,9 +1000,10 @@ namespace AhShitRim::SaHud
 
     void ClearText()
     {
-        for (auto* timed : { &state.missionTitle, &state.big, &state.help, &state.prompt, &state.subtitle, &state.radio }) {
+        for (auto* timed : { &state.missionTitle, &state.big, &state.prompt, &state.subtitle, &state.radio }) {
             timed->hold = 0.0f;
         }
+        state.help.Clear();
         FadeTo(0.0f, 0.0f);
         state.letterboxOn = false;
         state.names.Clear();

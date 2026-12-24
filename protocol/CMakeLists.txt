@@ -82,6 +82,8 @@ add_executable(protocol_tests
     tests/cpp/test_thuum.cpp
     tests/cpp/test_situations.cpp
     tests/cpp/test_hud_sounds.cpp
+    tests/cpp/test_help_queue.cpp
+    tests/cpp/test_walk.cpp
     tests/cpp/test_hud_messages.cpp
     tests/cpp/test_hud_names.cpp
     tests/cpp/test_sa_letters.cpp
@@ -98,7 +100,9 @@ add_executable(protocol_tests
     tests/cpp/test_ride.cpp
     tests/cpp/test_tracks.cpp
     tests/cpp/test_crew.cpp
+    tests/cpp/test_spawner.cpp
     tests/cpp/test_turf.cpp
+    tests/cpp/test_territory_map.cpp
     tests/cpp/test_passengers.cpp
     tests/cpp/test_car_exit.cpp
     tests/cpp/test_get_in.cpp

@@ -9,6 +9,7 @@
 // on their gold, counting up and down to it as San Andreas's does, wanted stars once there is a wanted level), San Andreas's radar
 // bottom left (#900: protocol/cpp/radar.h, RadarScene), and Skyrim's compass, attribute bars and crosshair hidden (the compass stays
 // with [Hud] Compass=1). The text styles below show whenever something asks for them.
+#include "help_queue.h"
 #include "hud_sounds.h"
 
 namespace AhShitRim::Protocol
@@ -47,7 +48,8 @@ namespace AhShitRim::SaHud
     void ShowZoneName(std::string a_name);
     void ShowBigMessage(BigMessage a_message, float a_seconds = 4.0f);  // "wasted" and "busted" under the fade, "mission passed!" over it
     void HideBigMessage();
-    void ShowHelp(std::string a_text, float a_seconds = 6.0f);      // the box top left, with San Andreas's beep when it starts showing
+    // The box top left, with San Andreas's beep as it starts showing. A reply shows at once, news and notices wait their turn (HudHelp::Queue).
+    void ShowHelp(std::string a_text, float a_seconds = 6.0f, HudHelp::Kind a_kind = HudHelp::Kind::Reply);
     std::string DebugHelp();  // the test kit: the help box's text while it shows, else empty
     void ShowPrompt(std::string a_text);  // the help box while no help shows, as long as it's called every frame ("E: Open Breezehome")
     void ShowSubtitle(std::string a_text, float a_seconds = 4.0f);  // bottom centre
