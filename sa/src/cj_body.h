@@ -30,6 +30,10 @@ namespace AhShitRim::CjBody
     // was put there.
     void Update(CPlayerPed* a_ped, const CVector& a_spawn, float a_lift, unsigned a_handover, unsigned a_frame);
 
+    // His model built and sent again at the next Update even if its geometry looks the same (v42: new clothes can change only
+    // a texture).
+    void Rebuild();
+
     // Where his shots from the hip go and his arms point: straight ahead of his chest, level (Aim::ChestFacing),
     // from his bones as last posed (his heading before they are).
     CVector HipFacing(CPlayerPed* a_ped);

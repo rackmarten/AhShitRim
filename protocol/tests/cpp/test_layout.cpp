@@ -449,7 +449,7 @@ TEST_CASE("protocol v40 holds the crew's v39 layout and the pad's: neither moved
 
 TEST_CASE("protocol v41: the \\ menu's tuning requests and the vehicle's tuning in the pose, inside the old slots")
 {
-    CHECK(kProtocolVersion == 41);
+    CHECK(kProtocolVersion >= 41);
     CHECK(sizeof(InputState) == 136);  // the request is in the input's last five bytes
     CHECK(offsetof(InputState, tuneCount) == 131);
     CHECK(offsetof(InputState, tuneKind) == 132);
@@ -463,4 +463,20 @@ TEST_CASE("protocol v41: the \\ menu's tuning requests and the vehicle's tuning 
     CHECK(kOffsetAudioSlot == kOffsetPlayerSlot + sizeof(PlayerSlot));
     CHECK(kOffsetAudioSlot == 576);
     CHECK(kMappingSize == 8509952);
+}
+
+TEST_CASE("protocol v42: the \\ menu's wardrobe requests ride the tuning request's bytes, no layout change")
+{
+    CHECK(kProtocolVersion == 42);
+    CHECK(sizeof(InputState) == 136);
+    CHECK(offsetof(InputState, tuneCount) == 131);
+    CHECK(offsetof(InputState, tuneKind) == 132);
+    CHECK(offsetof(InputState, tuneArg) == 133);
+    CHECK(sizeof(InputSlot) == 144);
+    CHECK(sizeof(PlayerState) == 280);
+    CHECK(kMappingSize == 8509952);
+    // the kinds follow the tuning's and never share a number with them
+    CHECK(kWearItem == 5);
+    CHECK(kWearOff == 6);
+    CHECK(kWearItem > kTunePartOff);
 }

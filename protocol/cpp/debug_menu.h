@@ -1,18 +1,19 @@
 // The \ menu (docs/DESIGN.md, "The \ menu"), the game-free half: San Andreas's standard menu (Ammu-Nation's look) with one
-// row for each section, today Vehicles and Tuning, and a Wardrobe that waits for its own section. A section is a plug-in:
+// row for each section: Vehicles, Tuning and Wardrobe. A section is a plug-in:
 // it says whether it can work now (a row that can't stays in the list in dark grey and says why), and builds its pages from
 // what CJ and his vehicle are now. The menu keeps where the player is (a stack of rows) and turns CJ's actions into what to
 // do: spawn a vehicle, tune the one he drives. Pages are built again every frame, so the pose San Andreas sends is always
 // what's drawn. Header-only and free of game types, so the protocol tests cover it; skse/src/player/DebugMenu.cpp feeds
 // it and draws it with SaHud.
 //
-// Adding a section (the wardrobe): derive from Section, give it a name, an Available rule and Build, and Menu::Add it.
+// Adding a section: derive from Section, give it a name, an Available rule and Build, and Menu::Add it.
 // Build(context, path) answers for the page under the section: an empty path is its first page, a row's `child` opens
 // the page whose path is the children chosen so far.
 
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -23,6 +24,7 @@
 #include "../ahshitrim_protocol.h"
 #include "tuning.h"
 #include "vehicle_kinds.h"
+#include "wardrobe.h"
 
 namespace AhShitRim::DebugMenu
 {
@@ -42,6 +44,7 @@ namespace AhShitRim::DebugMenu
         std::uint8_t       paintJob = Protocol::kTunePaintJobNone;
         std::uint8_t       paintJobs = 0;
         bool               hydraulics = true;  // its handling takes them
+        std::array<std::uint32_t, Wardrobe::kPartCount> worn{};  // v42: the texture key CJ wears in each clothes part (Wardrobe::Outfit::Worn), 0 for none; the caller fills it
 
         bool Wears(std::uint16_t a_part) const
         {
@@ -74,6 +77,8 @@ namespace AhShitRim::DebugMenu
         Nothing,
         Spawn,  // model, airborne
         Tune,   // tuneKind, arg0, arg1
+        Wear,   // item: an index into Wardrobe::Catalogue
+        Strip,  // arg0: the clothes part to take everything off
     };
 
     struct Action
@@ -84,7 +89,22 @@ namespace AhShitRim::DebugMenu
         std::uint8_t  tuneKind = 0;
         std::uint8_t  arg0 = 0;
         std::uint8_t  arg1 = 0;
+        std::uint16_t item = 0;
 
+        static Action Wear(std::uint16_t a_item)
+        {
+            Action action;
+            action.what = Do::Wear;
+            action.item = a_item;
+            return action;
+        }
+        static Action Strip(std::uint8_t a_part)
+        {
+            Action action;
+            action.what = Do::Strip;
+            action.arg0 = a_part;
+            return action;
+        }
         static Action Spawn(std::uint16_t a_model, bool a_airborne)
         {
             Action action;
@@ -140,7 +160,7 @@ namespace AhShitRim::DebugMenu
         virtual Page Build(const Context& a_context, const std::vector<int>& a_path) const = 0;
     };
 
-    // A row that is there to be seen and not used yet (the wardrobe, until it exists).
+    // A row that is there to be seen and not used yet (a section that has no data to show).
     class Placeholder final : public Section
     {
     public:
@@ -436,6 +456,83 @@ namespace AhShitRim::DebugMenu
 
         const Tuning::Catalogue*            _catalogue;
         const std::vector<Tuning::Colour>* _palette;
+    };
+
+    // ---- Wardrobe ----
+
+    // CJ's clothes by slot, each item by its shop name; on foot only. Choosing one puts it on (and it is lit while worn); an
+    // optional slot (hats, glasses, chains, watches) has a None row that takes it off.
+    class WardrobeSection final : public Section
+    {
+    public:
+        // The catalogue outlives the section.
+        explicit WardrobeSection(const Wardrobe::Catalogue* a_catalogue) : _catalogue(a_catalogue) {}
+
+        std::string Name() const override { return "Wardrobe"; }
+
+        bool Available(const Context& a_context, std::string& a_why) const override
+        {
+            if (a_context.inVehicle) {
+                a_why = "Get out of the vehicle first.";
+                return false;
+            }
+            if (!_catalogue || _catalogue->Size() == 0) {
+                a_why = "San Andreas's clothes aren't loaded.";
+                return false;
+            }
+            return true;
+        }
+
+        Page Build(const Context& a_context, const std::vector<int>& a_path) const override
+        {
+            using Wardrobe::Slot;
+            Page page;
+            if (!_catalogue) {
+                return page;
+            }
+            if (a_path.empty()) {
+                page.title = "Wardrobe";
+                for (int s = 0; s < static_cast<int>(Slot::Count); s++) {
+                    const auto count = _catalogue->Of(static_cast<Slot>(s)).size();
+                    if (count > 0) {
+                        Row row;
+                        row.name = Wardrobe::NameOf(static_cast<Slot>(s));
+                        row.value = std::to_string(count);
+                        row.child = s;
+                        page.rows.push_back(std::move(row));
+                    }
+                }
+                return page;
+            }
+            if (a_path.front() < 0 || a_path.front() >= static_cast<int>(Slot::Count)) {
+                return page;
+            }
+            const auto slot = static_cast<Slot>(a_path.front());
+            const auto part = Wardrobe::PartOf(slot);
+            const auto worn = a_context.worn[part];
+            page.title = Wardrobe::NameOf(slot);
+            if (Wardrobe::Optional(slot)) {
+                Row row;
+                row.name = "None";
+                row.on = worn == 0;
+                row.value = row.on ? "On" : "";
+                row.action = Action::Strip(part);
+                page.rows.push_back(std::move(row));
+            }
+            for (const auto index : _catalogue->Of(slot)) {
+                const auto* item = _catalogue->At(index);
+                Row         row;
+                row.name = item->name;
+                row.on = worn == item->key;
+                row.value = row.on ? "On" : "";
+                row.action = Action::Wear(index);
+                page.rows.push_back(std::move(row));
+            }
+            return page;
+        }
+
+    private:
+        const Wardrobe::Catalogue* _catalogue;
     };
 
     // ---- The menu ----

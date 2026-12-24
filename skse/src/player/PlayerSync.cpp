@@ -54,6 +54,7 @@
 #include "player/Headlights.h"
 #include "player/Vitals.h"
 #include "player/WorldPickups.h"
+#include "player/WardrobeSync.h"
 #include "standing.h"
 #include "pose.h"
 #include "power/KeepAwake.h"
@@ -1488,6 +1489,7 @@ namespace AhShitRim::PlayerSync
             People::Update(a_player, state.anchor, valid ? &pose : nullptr, scene || MenuHasInput());
             WorldPickups::Update(a_player, state.anchor, state.handover, a_delta, valid ? &pose : nullptr, Vitals::IsWasted() || state.reanchoring);
             Homies::Update(a_player, state.anchor, state.handover, valid ? &pose : nullptr, onFoot && !MenuHasInput(), target.id, a_delta);  // v39: the Grove Street crew
+            Wardrobe::Update(state.owned, state.handover, valid, valid ? pose.frame : 0);  // v42: CJ's outfit, sent whole at each handover
             ModelView::EndFrame();
             HideSneakEye(!state.sneak);
 
