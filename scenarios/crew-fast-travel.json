@@ -1,0 +1,104 @@
+// The Grove Street crew on fast travel, and GROVE4LIFE (0.3; needs the crew): two homies recruited at the Whiterun
+// stables follow CJ through two far moves the game makes in one go, as fast travel does (the console's coc: the cells
+// round the stables unload, the player is positioned in the new place, and the plugin hears of it only then): from the
+// stables to Riverwood (exterior to exterior, 36 km), and, after a load door into the Sleeping Giant Inn, from the inn's
+// inside to the stables again (interior to exterior), and on to the road below them (the game moving the player twice in
+// a row). After each, both followers are about again and within 20 m of CJ
+// 10 s after the new place is in, on Skyrim's follower package. The bug (the players' report: the crew stayed behind on
+// fast travel) was that the followers' actors are unloaded with their cells before the plugin hears the player moved,
+// so there was nobody to remember: they went (logged "goes (the player moved)") and none came back.
+// Skyrim's own fast travel (Papyrus's Game.FastTravel) isn't used: with homies about it locks up a test session's load
+// for good, with or without followers (not with any other actor; not understood yet).
+// Then GROVE4LIFE: with it on, four level 1 bandits placed 4 m in front fight the crew (CJ only watching, BAGUVIX) and
+// nobody of the crew dies (still two following), and a blow far bigger than any bandit's (1000 and 5000 taken off the
+// followers' health, `asr.damage`, as Skyrim's damage) leaves both alive too; typed again, the same blow kills a homie within 3 s.
+// The help box says Cheat activated and deactivated (shots).
+// The stables' parked Sanchez is blown up first (see crew-checks.json). scripts/skytest.ps1 run scenarios/crew-fast-travel.json
+// (scenarios/README.md). The crew stays CJ's after it: run it last, or skytest stop before the others.
+{
+  "name": "crew-fast-travel",
+  "steps": [
+    { "label": "to the Whiterun stables", "cmd": "console", "command": "cow Tamriel 4 -3" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "Skyrim's player healthy", "cmd": "console", "command": "player.restoreav health 10000" },
+    { "label": "by the stables", "cmd": "state", "ref": "player", "expect": ["cell contains Whiterun", "dead == false"] },
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "onto the road below the stables (cow's spot varies)", "cmd": "console", "command": "player.setpos x 17521" },
+    { "cmd": "console", "command": "player.setpos y -11196" },
+    { "cmd": "console", "command": "player.setpos z -4690" },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "on the road", "cmd": "state", "ref": "player", "expect": ["position.x ~ 17521 +- 150", "position.y ~ -11196 +- 150"] },
+    { "label": "CJ takes it there", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "San Andreas builds CJ's ground", "cmd": "wait", "seconds": 2 },
+    { "label": "away from the stables' parked Sanchez (it parks 6 m off)", "cmd": "asr.walk", "points": "17521,-12950", "gait": "run" },
+    { "label": "the parked Sanchez blown up before it burns on its own (a parked vehicles bug)", "cmd": "asr.cheat", "code": "CPKTNWT" },
+    { "cmd": "wait", "seconds": 6 },
+    { "label": "CJ healed", "cmd": "asr.cheat", "code": "HESOYAM" },
+    { "label": "Thane of two holds: a crew of three, any crew an earlier scenario left sent off", "cmd": "asr.crew", "recruit": 0, "thanes": 2, "dismiss": true },
+    { "label": "noon", "cmd": "scene", "presets": "day clear" },
+    { "label": "the Thane titles read, the stables' spots fill", "cmd": "wait", "seconds": 15 },
+    { "label": "two homies join", "cmd": "asr.crew", "recruit": 2, "thanes": 2, "expect": ["following == 2", "followers.length == 2"] },
+    { "label": "they gather round CJ", "cmd": "wait", "seconds": 5 },
+    { "label": "before the travel: two followers", "cmd": "asr.crew", "recruit": 0, "thanes": 2, "expect": ["following == 2", "followers.length == 2"] },
+    { "label": "before the travel", "cmd": "screenshot", "name": "travel-1-before", "camera": "orbit player yaw=180 distance=380 height=110 pitch=8" },
+
+    { "label": "far from the stables to Riverwood (exterior to exterior)", "cmd": "console", "command": "coc Riverwood" },
+    { "label": "the loading screen and the new place come in", "cmd": "wait", "seconds": 8 },
+    { "label": "CJ is at Riverwood", "cmd": "state", "ref": "player", "expect": ["cell contains Riverwood", "dead == false"] },
+    { "label": "10 s after he's there", "cmd": "wait", "seconds": 10 },
+    { "label": "both followers are behind CJ again", "cmd": "asr.crew", "recruit": 0, "thanes": 2,
+      "expect": ["following == 2", "followers.length == 2", "followers.0.distance < 1500", "followers.1.distance < 1500", "followers.0.followPackage == true", "followers.1.followPackage == true"] },
+    { "label": "after the first travel", "cmd": "screenshot", "name": "travel-1-after", "camera": "orbit player yaw=180 distance=380 height=110 pitch=8" },
+
+    { "label": "into the Sleeping Giant Inn (a load door)", "cmd": "console", "command": "coc RiverwoodSleepingGiantInn" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "inside", "cmd": "state", "ref": "player", "expect": ["cell contains SleepingGiant", "dead == false"] },
+    { "label": "the crew comes through the door", "cmd": "wait", "seconds": 10 },
+    { "label": "both followers are with him in the inn", "cmd": "asr.crew", "recruit": 0, "thanes": 2,
+      "expect": ["following == 2", "followers.length == 2", "followers.0.distance < 1500", "followers.1.distance < 1500"] },
+    { "label": "inside, before the travel", "cmd": "screenshot", "name": "travel-2-before", "camera": "orbit player yaw=180 distance=260 height=110 pitch=8" },
+
+    { "label": "far from the inn's inside to the Whiterun stables (interior to exterior)", "cmd": "console", "command": "cow Tamriel 4 -3" },
+    { "label": "the loading screen and the new place come in", "cmd": "wait", "seconds": 8 },
+    { "label": "CJ is at Whiterun", "cmd": "state", "ref": "player", "expect": ["cell contains Whiterun", "dead == false"] },
+    { "label": "onto the road below the stables (cow's spot is in a stall): the game moves the player again, soon after", "cmd": "console", "command": "player.setpos x 17521" },
+    { "cmd": "console", "command": "player.setpos y -11196" },
+    { "cmd": "console", "command": "player.setpos z -4690" },
+    { "label": "10 s after he's there", "cmd": "wait", "seconds": 10 },
+    { "label": "both followers are behind CJ again", "cmd": "asr.crew", "recruit": 0, "thanes": 2,
+      "expect": ["following == 2", "followers.length == 2", "followers.0.distance < 1500", "followers.1.distance < 1500", "followers.0.followPackage == true", "followers.1.followPackage == true"] },
+    { "label": "after the second travel", "cmd": "screenshot", "name": "travel-2-after", "camera": "orbit player yaw=180 distance=380 height=110 pitch=8" },
+
+    { "label": "CJ can't die (BAGUVIX): he only watches", "cmd": "asr.cheat", "code": "BAGUVIX" },
+    { "label": "GROVE4LIFE is off to begin with (a fresh session)", "cmd": "asr.crewstats", "expect": "immortal == false" },
+    { "label": "GROVE4LIFE on", "cmd": "asr.cheat", "code": "GROVE4LIFE" },
+    { "cmd": "wait", "seconds": 0.5 },
+    { "label": "it's on", "cmd": "asr.crewstats", "expect": "immortal == true" },
+    { "label": "the help box says so", "cmd": "screenshot", "name": "grove-on-helpbox", "hud": true, "camera": "orbit player yaw=180 distance=380 height=110 pitch=8" },
+    { "label": "counters from zero", "cmd": "asr.crewstats", "reset": true },
+    { "label": "four bandits 4 m in front: they come for the crew at once", "cmd": "console", "command": "player.placeatme C3CA0 4 300 0" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "the fight", "cmd": "screenshot", "name": "grove-fight", "camera": "orbit asr.homie:0 yaw=90 distance=360 height=90 pitch=5" },
+    { "label": "the fight goes on 45 s", "cmd": "wait", "seconds": 45 },
+    { "label": "the crew fought: it shot, and brought one down at least", "cmd": "asr.crewstats", "expect": ["shots > 0", "targetedDead >= 1"] },
+    { "label": "nobody of the crew died", "cmd": "asr.crew", "recruit": 0, "thanes": 2, "expect": ["following == 2", "followers.length == 2"] },
+    { "label": "a blow far over a homie's health, as Skyrim's damage, on the first follower", "cmd": "asr.damage", "follower": 0, "amount": 1000 },
+    { "label": "and on the second, a giant's club's size over again", "cmd": "asr.damage", "follower": 1, "amount": 5000 },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "both still stand", "cmd": "asr.crew", "recruit": 0, "thanes": 2, "expect": ["following == 2", "followers.length == 2"] },
+
+    { "label": "GROVE4LIFE off", "cmd": "asr.cheat", "code": "GROVE4LIFE" },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "it's off", "cmd": "asr.crewstats", "expect": "immortal == false" },
+    { "label": "the help box says so", "cmd": "screenshot", "name": "grove-off-helpbox", "hud": true, "camera": "orbit player yaw=180 distance=380 height=110 pitch=8" },
+    { "label": "the same blow kills the first follower", "cmd": "asr.damage", "follower": 0, "amount": 1000 },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "one homie is dead", "cmd": "asr.crew", "recruit": 0, "thanes": 2, "expect": ["following == 1", "followers.length == 1"] },
+    { "label": "the body", "cmd": "screenshot", "name": "grove-off-dead", "camera": "orbit player yaw=180 distance=380 height=110 pitch=8" },
+
+    { "label": "CJ mortal again", "cmd": "asr.cheat", "code": "BAGUVIX" },
+    { "label": "CJ healed", "cmd": "asr.cheat", "code": "HESOYAM" },
+    { "label": "the Thane titles read from the game again", "cmd": "asr.crew", "recruit": 0, "thanes": -1 },
+    { "label": "the scene as it was", "cmd": "scene", "presets": "restore" }
+  ]
+}
