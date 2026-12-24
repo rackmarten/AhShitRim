@@ -140,12 +140,16 @@ namespace AhShitRim::RadarScene
         a_out.z = at.z;
         a_out.mapped = here && here->GetFormID() == a_mapWorld;
 
-        // Whoever is fighting the player: small red squares.
+        // Whoever is fighting the player, and everyone who came for Grove Street's turf, wherever he is and whoever he goes
+        // for (as a gang war's enemies have their blips): small red squares.
         if (auto* lists = RE::ProcessLists::GetSingleton()) {
             for (auto& handle : lists->highActorHandles) {
                 auto actor = handle.get();
-                if (!actor || actor.get() == a_player || actor->IsDead() || !actor->IsInCombat() ||
-                    actor->GetActorRuntimeData().currentCombatTarget.get().get() != a_player) {
+                if (!actor || actor.get() == a_player || actor->IsDead()) {
+                    continue;
+                }
+                const bool fightsCj = actor->IsInCombat() && actor->GetActorRuntimeData().currentCombatTarget.get().get() == a_player;
+                if (!fightsCj && !Turf::IsAttacker(actor.get())) {
                     continue;
                 }
                 Add(a_out, Radar::Kind::Hostile, actor->GetPosition());

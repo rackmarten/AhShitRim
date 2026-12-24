@@ -51,6 +51,10 @@ namespace AhShitRim::Homies
     bool        IsHomie(const RE::TESObjectREFR* a_ref);
     RE::Actor*  ActorOf(std::uint32_t a_slot);
 
+    // The living homie nearest a_at of those standing about; null with none. CJ's followers aren't among them: their AI is on
+    // and Skyrim's fights with them are called off every frame, which nobody is to be sent into on purpose.
+    RE::Actor* Nearest(const RE::NiPoint3& a_at);
+
     // The holds the player is Thane of (Crew::ThaneMask), read every 10 s, whoever has the player and with the crew
     // on or off. Nothing until the first read after a load (ForgetThanes).
     std::optional<std::uint16_t> Thanes();
@@ -78,8 +82,20 @@ namespace AhShitRim::Homies
         std::uint32_t id = 0;
         float         metres = 0.0f;
         bool          sees = false;
+        bool          targets = false;
     };
     std::vector<DebugSight> DebugSightsOf(RE::Actor* a_actor);
+    // How the homies on turf stand and move.
+    struct DebugFeet
+    {
+        float apart = -1.0f;  // metres between the two nearest each other; under 0 with fewer than two
+        int   walking = 0;    // on their way to another spot now
+        int   walks = 0;      // begun since the game started, and how many got there (the rest had someone on them)
+        int   arrived = 0;
+        int   atPost = 0;     // stand where they do with nothing on
+        std::vector<std::string> each;  // where each is, how far he has to go and how far his post is
+    };
+    DebugFeet DebugFeetNow();
     RE::Actor* DebugFollower();
     // The ridecrew scenario: every follower.
     std::vector<RE::Actor*> DebugFollowers();

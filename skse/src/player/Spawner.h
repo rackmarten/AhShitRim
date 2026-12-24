@@ -33,6 +33,9 @@ namespace AhShitRim::Spawner
     RE::TESObjectREFR* PlaceRound(RE::PlayerCharacter* a_player, RE::TESBoundObject* a_base, const RE::NiPoint3& a_centre, float a_heading, int& a_tries,
         bool a_byPosition = false, float a_seenWithin = 1.0e9f);
 
+    // a_actor put at a_at, in the exterior cell that is in. False when that cell isn't loaded.
+    bool Move(RE::PlayerCharacter* a_player, RE::Actor* a_actor, const RE::NiPoint3& a_at);
+
     // Before one of the made goes: nobody is left fighting it (Skyrim drops a disabled actor later, and a fight with it
     // kept in someone's AI is a freed actor then), and it fights nobody.
     void Unlink(RE::Actor* a_gone);

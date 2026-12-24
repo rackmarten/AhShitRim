@@ -76,7 +76,8 @@ namespace AhShitRim::Spawner
         auto* cell = a_player->GetParentCell();
         if (a_byPosition && cell && cell->IsExteriorCell()) {
             auto* tes = RE::TES::GetSingleton();
-            cell = tes ? tes->GetCell(a_at) : nullptr;  // none loaded there: nothing is made
+            cell = tes ? tes->GetCell(a_at) : nullptr;
+            cell = cell && cell->IsAttached() ? cell : nullptr;  // none loaded there: nothing is made (Skyrim's path search from one crashed)
         }
         if (!data || !a_base || !cell) {
             return {};
@@ -120,6 +121,17 @@ namespace AhShitRim::Spawner
             }
         }
         return nullptr;
+    }
+
+    bool Move(RE::PlayerCharacter* a_player, RE::Actor* a_actor, const RE::NiPoint3& a_at)
+    {
+        auto marker = Create(a_player, RE::TESForm::LookupByID<RE::TESBoundObject>(kXMarker), a_at, true);
+        if (!marker) {
+            return false;
+        }
+        a_actor->MoveTo(marker.get());  // into the marker's cell, which SetPosition wouldn't change
+        g_probes.push_back({ marker->CreateRefHandle(), 0 });
+        return true;
     }
 
     void Unlink(RE::Actor* a_gone)

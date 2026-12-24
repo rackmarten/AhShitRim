@@ -19,6 +19,7 @@
 #include "link/LinkService.h"
 #include "player/Activation.h"
 #include "player/Arms.h"
+#include "player/Ground.h"
 #include "player/Headlights.h"
 #include "player/LockOn.h"
 #include "player/Missions.h"
@@ -259,48 +260,7 @@ namespace AhShitRim::TestKit
         // Skyrim's ground under a point: what a ray down through the line-of-sight layer hits first, from a_above units above
         // it to a_below below: the land and the statics on it (the cobbles of a village), not what grows or stands on it
         // (trees, bushes, clutter, people), which the ray goes on through.
-        std::optional<float> GroundUnder(const RE::NiPoint3& a_at, float a_above = 20.0f, float a_below = 600.0f)
-        {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            auto* cell = player ? player->GetParentCell() : nullptr;
-            auto* bhk = cell ? cell->GetbhkWorld() : nullptr;
-            auto* world = bhk ? bhk->GetWorld1() : nullptr;
-            if (!world) {
-                return std::nullopt;
-            }
-            RE::BSReadLockGuard lock(bhk->worldLock);
-            const float         scale = RE::bhkWorld::GetWorldScale();
-            const float         bottom = a_at.z - a_below;
-            float               top = a_at.z + a_above;
-            for (int pass = 0; pass < 8 && top > bottom; pass++) {
-                RE::hkpWorldRayCastInput input;
-                input.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
-                input.from = RE::hkVector4(a_at.x * scale, a_at.y * scale, top * scale, 0.0f);
-                input.to = RE::hkVector4(a_at.x * scale, a_at.y * scale, bottom * scale, 0.0f);
-                RE::hkpWorldRayCastOutput output;
-                world->CastRay(input, output);
-                if (!output.HasHit()) {
-                    return std::nullopt;
-                }
-                const float z = top + (bottom - top) * output.hitFraction;
-                switch (output.rootCollidable ? output.rootCollidable->GetCollisionLayer() : RE::COL_LAYER::kUnidentified) {
-                case RE::COL_LAYER::kTrees:
-                case RE::COL_LAYER::kClutter:
-                case RE::COL_LAYER::kProps:
-                case RE::COL_LAYER::kDebrisSmall:
-                case RE::COL_LAYER::kDebrisLarge:
-                case RE::COL_LAYER::kBiped:
-                case RE::COL_LAYER::kDeadBip:
-                case RE::COL_LAYER::kCharController:
-                case RE::COL_LAYER::kTransparent:
-                case RE::COL_LAYER::kTransparentSmall:
-                    top = z - 1.0f;
-                    continue;
-                default: return z;
-                }
-            }
-            return std::nullopt;
-        }
+        std::optional<float> GroundUnder(const RE::NiPoint3& a_at, float a_above = 20.0f, float a_below = 600.0f) { return Ground::Under(a_at, a_above, a_below); }
 
         RE::NiNode* WorldScene()
         {
@@ -3758,25 +3718,36 @@ namespace AhShitRim::TestKit
                         }
                         const auto sights = Homies::DebugSightsOf(actor);
                         double     nearest = -1.0;
-                        int        see = 0;
+                        int        see = 0, aim = 0;
                         for (const auto& sight : sights) {
                             nearest = nearest < 0.0 ? sight.metres : (std::min)(nearest, static_cast<double>(sight.metres));
                             see += sight.sees ? 1 : 0;
+                            aim += sight.targets ? 1 : 0;
                         }
                         auto* target = actor->GetActorRuntimeData().currentCombatTarget.get().get();
                         auto* player = RE::PlayerCharacter::GetSingleton();
+                        const auto* arms = actor->GetEquippedObject(false);
                         them.emplace_back(JsonObject{ { "ref", SkseTestKit::FormId(id) }, { "inCombat", actor->IsInCombat() },
                             { "target", target ? (target == player ? std::string("player") : Homies::IsHomie(target) ? std::string("homie") : SkseTestKit::FormId(target->GetFormID())) : std::string() },
                             { "metresToCj", Round(actor->GetPosition().GetDistance(player->GetPosition()) * Pose::kMetersPerUnit) },
-                            { "metresToHomie", Round(nearest) }, { "seenBy", see } });
+                            { "metresToHomie", Round(nearest) }, { "seenBy", see }, { "targetOf", aim }, { "health", Round(actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth)) }, { "arms", arms ? std::string(arms->GetName()) : std::string() },
+                            { "at", JsonArray{ std::round(actor->GetPositionX()), std::round(actor->GetPositionY()), std::round(actor->GetPositionZ()) } } });
                     }
                     out["attack"] = JsonObject{ { "on", attack.on }, { "location", SkseTestKit::FormId(attack.location) }, { "name", attack.name },
                         { "zone", JsonArray{ attack.zone.x, attack.zone.y } }, { "hoursLeft", Round(attack.hoursLeft) },
                         { "hoursToNext", Round(attack.hoursToNext) }, { "fighting", attack.fighting }, { "waves", attack.waves },
                         { "launched", attack.launched }, { "alive", attack.alive }, { "toBring", attack.toBring }, { "made", attack.made }, { "them", std::move(them) },
+                        { "ground", attack.ground }, { "broughtBack", attack.broughtBack }, { "farthest", Round(attack.farthest) },
                         { "last", !attack.recent.empty() ? Json(JsonArray{ attack.recent.front().x, attack.recent.front().y }) : Json() }, { "rest", Round(attack.rest) },
                         { "blip", Turf::Attacked() ? Json(Turf::Attacked()->name) : Json() } };
                     out["homies"] = Homies::DebugCount(false);
+                    const auto feet = Homies::DebugFeetNow();
+                    JsonArray each;
+                    for (const auto& line : feet.each) {
+                        each.emplace_back(line);
+                    }
+                    out["feet"] = JsonObject{ { "each", std::move(each) }, { "apart", Round(feet.apart) }, { "walking", feet.walking }, { "walks", feet.walks }, { "arrived", feet.arrived },
+                        { "atPost", feet.atPost } };
                     out["help"] = SaHud::DebugHelp();
                     out["daysPassed"] = calendar ? Json(calendar->GetDaysPassed()) : Json(nullptr);
                     return out;

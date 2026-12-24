@@ -1,0 +1,58 @@
+// How a turf fight moves (docs/DESIGN.md, Grove Street crew, "The fight"), at Silent Moons Camp: a hilltop whose map marker
+// is on a ledge among cliffs. The camp emptied and taken, its four homies stand some way apart. An attack: its ground is
+// read, the old owners come in 20 to 50 m to walk away, all of them reach the homies or CJ, and the homies spread out and
+// move from spot to spot. They beat both waves on their own and run back
+// to their posts.
+// One is recruited then and follows; a second attack is beaten with him about and another recruited in the middle of it.
+// Run it from a fresh session. scripts/skytest.ps1 run scenarios/turf-walk.json (scenarios/README.md).
+{
+  "name": "turf-walk",
+  "steps": [
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "no turf yet", "cmd": "asr.turf", "clear": true, "expect": "zones == 0" },
+    { "label": "nothing kills the player", "cmd": "console", "command": "tgm" },
+    { "label": "Silent Moons Camp taken", "cmd": "asr.turf", "location": "0x000192A9", "take": true, "expect": "place.held == true" },
+    { "label": "there", "cmd": "console", "command": "cow Tamriel 0 3" },
+    { "cmd": "wait", "seconds": 6 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "cmd": "console", "command": "player.setpos x 2904" },
+    { "cmd": "console", "command": "player.setpos y 15300" },
+    { "label": "noon", "cmd": "scene", "presets": "day clear" },
+    { "label": "the camp's own people out of it", "cmd": "console", "command": "killall" },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "CJ takes it", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "its four homies are there", "cmd": "wait", "until": "homies == 4", "for": "asr.turf", "timeout": 20 },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "with room between them", "cmd": "asr.turf", "expect": ["feet.apart >= 2", "feet.walking == 0"] },
+    { "cmd": "screenshot", "name": "turf-walk-posts", "hud": true },
+
+    { "label": "an attack", "cmd": "asr.turf", "location": "0x000192A9", "attack": true, "expect": "attack.on == true" },
+    { "label": "the ground round it is read, the homies are off", "cmd": "wait", "until": "feet.walks >= 4", "for": "asr.turf", "timeout": 10 },
+    { "label": "the whole wave comes in", "cmd": "wait", "until": "attack.made >= 3", "for": "asr.turf", "timeout": 30 },
+    { "cmd": "wait", "until": "attack.toBring == 0", "for": "asr.turf", "timeout": 20 },
+    { "label": "on ground that leads to the place", "cmd": "asr.turf", "expect": ["attack.ground > 50", "attack.farthest >= 20", "attack.farthest <= 50"] },
+    { "label": "the homies hit them", "cmd": "wait", "until": "hits > 0", "for": "asr.crewstats", "timeout": 40 },
+    { "label": "the homies got to other spots", "cmd": "wait", "until": "feet.arrived >= 4", "for": "asr.turf", "timeout": 40 },
+    { "cmd": "screenshot", "name": "turf-walk-fight", "hud": true },
+    { "label": "nobody is left who can't be found: the first wave is beaten without CJ", "cmd": "wait", "until": "attack.launched == 2", "for": "asr.turf", "timeout": 120 },
+    { "label": "and so is the last: Turf defended", "cmd": "wait", "until": "attack.on == false", "for": "asr.turf", "timeout": 150 },
+    { "label": "the homies run back to their posts", "cmd": "wait", "until": "feet.atPost >= 3", "for": "asr.turf", "timeout": 45 },
+    { "label": "and stand there", "cmd": "asr.turf", "expect": ["zones == 1"] },
+    { "label": "CJ up among them (he has stood under the cliff)", "cmd": "console", "command": "player.setpos z -4300" },
+    { "cmd": "console", "command": "player.setpos x 4230" },
+    { "cmd": "console", "command": "player.setpos y 15830" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "one is recruited", "cmd": "asr.crew", "recruit": 1, "thanes": 1, "expect": ["following == 1", "followers.0.distance < 1500"] },
+    { "label": "CJ goes down the steps, 40 m to walk", "cmd": "console", "command": "player.setpos y 14571" },
+    { "cmd": "wait", "seconds": 25 },
+    { "label": "he comes up to CJ", "cmd": "asr.crew", "recruit": 0, "thanes": 1, "expect": ["following == 1", "followers.0.distance < 700"] },
+
+    { "label": "a second attack, with him in CJ's crew", "cmd": "asr.turf", "location": "0x000192A9", "attack": true, "expect": "attack.on == true" },
+    { "cmd": "wait", "until": "attack.made >= 2", "for": "asr.turf", "timeout": 40 },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "another is recruited in the middle of it", "cmd": "asr.crew", "recruit": 1, "thanes": 1, "expect": "following == 2" },
+    { "label": "it is beaten too", "cmd": "wait", "until": "attack.on == false", "for": "asr.turf", "timeout": 240 },
+    { "cmd": "asr.turf", "clear": true, "expect": "zones == 0" },
+    { "label": "mortal again", "cmd": "console", "command": "tgm" }
+  ]
+}

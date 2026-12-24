@@ -83,6 +83,7 @@ add_executable(protocol_tests
     tests/cpp/test_situations.cpp
     tests/cpp/test_hud_sounds.cpp
     tests/cpp/test_help_queue.cpp
+    tests/cpp/test_walk.cpp
     tests/cpp/test_hud_messages.cpp
     tests/cpp/test_hud_names.cpp
     tests/cpp/test_sa_letters.cpp

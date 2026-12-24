@@ -48,6 +48,16 @@ namespace AhShitRim::Turf
     // Whether a_actor is one of those who came back for the place under attack.
     bool IsAttacker(const RE::Actor* a_actor);
 
+    // The fight for the place under attack, while CJ is near it: where its marker is and its attackers standing. Its homies
+    // move by it.
+    struct Battle
+    {
+        RE::NiPoint3            at;
+        std::vector<RE::Actor*> attackers;
+        float                   press = 0.0f;  // how far the homies go after them (Walk::Press)
+    };
+    std::optional<Battle> Fighting();
+
     // The green squares in Tamriel units, for the radar and the map (PaintedZones): the held zones, the capitals of the
     // holds the player is Thane of, and the gaps most of whose neighbours are green. Square::attacked is set on the zone a
     // counter-attack is on (it blinks). Any thread.
@@ -99,6 +109,9 @@ namespace AhShitRim::Turf
         int           toBring = 0;           // of the wave being sent, not yet in
         int           made = 0;              // theirs made in all, alive or not
         std::vector<std::uint32_t> standing;  // those of theirs alive now
+        int           ground = 0;            // spots to walk to round the place
+        int           broughtBack = 0;       // attackers who had lost their way, put back in near the place
+        float         farthest = 0.0f;       // metres to walk to the place from where the one furthest out came in
         std::vector<Zone> recent;            // the zones attacked lately, the last one first
         float         rest = 0.0f;           // seconds of play before the next may come
     };

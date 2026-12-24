@@ -2,6 +2,7 @@
 
 #include "Ini.h"
 #include "hud/SaHud.h"
+#include "player/Ground.h"
 #include "player/Homies.h"
 #include "player/Spawner.h"
 #include "wanted.h"
@@ -29,6 +30,15 @@ namespace AhShitRim::Turf
         constexpr float kSeenWithin = 100.0f * Pose::kUnitsPerMeter;  // a spot further than this from CJ is out of view whichever way he looks
         constexpr float kTryCombatEvery = 3.0f;  // seconds between telling one that isn't fighting to go for CJ
         constexpr float kQuickAfterGone = 2.0f;  // seconds after the last was let go that a quick save still waits (Wanted::kQuickAfterGone)
+        constexpr float kOutOfReach = 10.0f;     // seconds one may be past the loaded cells before another comes in its place
+        constexpr float kSeenWithinLater[] = { kSeenWithin, 60.0f * Pose::kUnitsPerMeter, 35.0f * Pose::kUnitsPerMeter };  // with CJ looking over the whole place: they come in further off in his view
+        constexpr int   kSeenTries = 4;          // tries at each
+        constexpr float kSeenWithinLast = 20.0f * Pose::kUnitsPerMeter;  // and after a whole round of tries with CJ in the only way in
+        constexpr float kHiddenFrom = 12.0f * Pose::kUnitsPerMeter;  // behind a rock or under a ledge they come in this far from CJ at least
+        constexpr float kLooks = 120.0f;         // spots in his view looked at for that, a try
+        constexpr float kGroundEvery = 2.0f;     // seconds between looks at whether more of the place's cells are loaded
+        constexpr float kBackNear = 10.0f * Pose::kUnitsPerMeter;  // one who had lost his way is put back this far from the place...
+        constexpr float kBackFar = 35.0f * Pose::kUnitsPerMeter;   // ...to this far, to walk
         constexpr int   kEmptyRoundsRelax = 2;   // waves that found no spot round the place: the ring is put round CJ instead
 
         // A takeable place as the data has it.
@@ -67,6 +77,8 @@ namespace AhShitRim::Turf
             float               age = 0.0f;  // seconds since its 3D loaded
             bool                fighting = false;
             float               sinceTry = 0.0f;  // seconds since it was last told to fight
+            Walk::Stray         stray;            // whether it still comes on
+            float               outOfReach = 0.0f;  // seconds without its 3D, past the loaded cells
         };
 
         // The fight of the attack on now: CJ is near the place, the waves come.
@@ -78,10 +90,18 @@ namespace AhShitRim::Turf
             int                   failed = 0;     // spots given up for it
             int                   cameIn = 0;     // of it, made so far
             int                   emptyRounds = 0;  // waves given up with nobody in
+            bool                  blocked = false;  // the last of them had ways in, all in CJ's view
             float                 retry = 0.0f;   // seconds to the next try
+            float                 sinceIn = 0.0f;  // seconds since the last of them came in
             float                 cool = 0.0f;    // seconds before a wave that found no spot is tried again
             int                   tries = 0;      // the next spot of the ring round the place
             std::vector<Attacker> out;            // made in this fight, alive or not
+            Ground::Map           ground;         // what can be walked to round the place
+            float                 groundIn = 0.0f;  // seconds to the next look at it
+            bool                  ways = false;     // it has somewhere for them to come in (Walk::Comes), seen from CJ or not
+            std::optional<Walk::Vec3> side;       // where the wave's first came in: the rest come in beside him
+            int                   broughtBack = 0;
+            float                 farthest = 0.0f;
         };
 
         // An attacker let go: its fights end and it's disabled once out of the player's sight (step 0), a stray reference
@@ -439,9 +459,9 @@ namespace AhShitRim::Turf
             return alive;
         }
 
-        // Attackers whose reference is gone (their cell went) or who are lost (far off, never come back) are let go, and
-        // the wave sends one more for each, so the defence never waits on one that can't be found.
-        void PruneLost(RE::PlayerCharacter* a_player)
+        // Attackers whose reference is gone (their cell went) or who are lost (far off or past the loaded cells, never come
+        // back) are let go, and the wave sends one more for each, so the defence never waits on one that can't be found.
+        void PruneLost(RE::PlayerCharacter* a_player, float a_delta)
         {
             auto& fight = state.fight;
             for (auto it = fight.out.begin(); it != fight.out.end();) {
@@ -451,7 +471,8 @@ namespace AhShitRim::Turf
                     ++it;
                     continue;
                 }
-                if (actor && actor->GetPosition().GetDistance(a_player->GetPosition()) <= kLostRange) {
+                it->outOfReach = actor && actor->Is3DLoaded() ? 0.0f : it->outOfReach + a_delta;
+                if (actor && it->outOfReach < kOutOfReach && actor->GetPosition().GetDistance(a_player->GetPosition()) <= kLostRange) {
                     ++it;
                     continue;
                 }
@@ -520,6 +541,41 @@ namespace AhShitRim::Turf
             return bases.empty() ? usable(FallbackFor(a_place.keywords)) : bases;
         }
 
+        Walk::Vec3   W(const RE::NiPoint3& a_p) { return { a_p.x, a_p.y, a_p.z }; }
+        RE::NiPoint3 N(const Walk::Vec3& a_p) { return { a_p.x, a_p.y, a_p.z }; }
+
+        // A spot on a_ground out of CJ's view, between a_near and a_far to walk from a_centre, clear of everyone in already. With
+        // a_hidden one he looks towards but can't see (Ground::Clear, from his head and from the camera) does too: a share of them
+        // is looked at, as it takes rays.
+        std::optional<Walk::Spot> SpotOn(RE::PlayerCharacter* a_player, const std::vector<Walk::Spot>& a_ground, const RE::NiPoint3& a_centre,
+            const std::optional<Walk::Vec3>& a_side, float a_near, float a_far, float a_seenWithin, bool a_hidden)
+        {
+            const float             looking = a_player->GetAngleZ();
+            const auto              feet = a_player->GetPosition();
+            const auto              camera = Spawner::CameraOf({ feet.x, feet.y }, looking);
+            std::vector<Walk::Vec3> taken;
+            for (const auto& attacker : state.fight.out) {
+                if (const auto ref = attacker.actor.get(); ref && !ref->IsDead()) {
+                    taken.push_back(W(ref->GetPosition()));
+                }
+            }
+            const float        share = kLooks / static_cast<float>((std::max)(a_ground.size(), std::size_t{ 1 }));
+            const RE::NiPoint3 eyes[] = { feet + RE::NiPoint3(0.0f, 0.0f, 120.0f), { camera.x, camera.y, feet.z + 170.0f } };
+            const auto         seen = [&](const Walk::Vec3& a_at) {
+                if (!Spawner::Seen(camera, looking, { a_at.x, a_at.y }, a_seenWithin)) {
+                    return false;
+                }
+                const auto at = N(a_at);
+                if (!a_hidden || at.GetDistance(feet) < kHiddenFrom || Roll() > share) {
+                    return true;
+                }
+                return std::any_of(std::begin(eyes), std::end(eyes), [&](const RE::NiPoint3& a_eye) {
+                    return Ground::Clear(a_eye, at + RE::NiPoint3(0.0f, 0.0f, 130.0f)) || Ground::Clear(a_eye, at + RE::NiPoint3(0.0f, 0.0f, 50.0f));
+                });
+            };
+            return Walk::PickComing(a_ground, W(a_centre), seen, a_side, taken, Roll(), a_near, a_far);
+        }
+
         // The next of the wave comes in, out of view round the place. False when no spot turned up.
         bool BringOne(RE::PlayerCharacter* a_player, const Known& a_place, const Held& a_held)
         {
@@ -533,12 +589,29 @@ namespace AhShitRim::Turf
                 SKSE::log::info("turf: a list of {} came to {:08X}, no one to send back: tried again", a_place.name, base ? base->GetFormID() : 0);
                 return false;
             }
-            // Round the place, turned behind where CJ looks and never within sight of him (a spot over 100 m off is out of
-            // view whichever way he looks: the cone has no end, and the place can be in front of him). A place with no
-            // ground to stand on (a steep camp, a ledge) is given up on for the ring round CJ, as the police use.
-            const auto  feet = a_player->GetPosition();
-            const bool  roundCj = state.fight.emptyRounds >= kEmptyRoundsRelax;
-            auto*       ref = Spawner::PlaceRound(a_player, base, roundCj ? feet : a_place.marker, a_player->GetAngleZ(), state.fight.tries, !roundCj, kSeenWithin);
+            // On ground that can be walked from to the place, never within sight of CJ (a spot over 100 m off is out of view
+            // whichever way he looks: the cone has no end, and the place can be in front of him). A place with no such ground
+            // (a steep camp, a ledge) has the ring round its marker, and is given up on for the ring round CJ, as the police use.
+            auto&               fight = state.fight;
+            const auto          feet = a_player->GetPosition();
+            const bool          roundCj = fight.emptyRounds >= kEmptyRoundsRelax;
+            RE::TESObjectREFR*  ref = nullptr;
+            float               walk = 0.0f;
+            if (!roundCj && fight.ways) {
+                const auto seenWithin = fight.blocked ? kSeenWithinLast : kSeenWithinLater[(std::min)(fight.failed / kSeenTries, static_cast<int>(std::size(kSeenWithinLater)) - 1)];
+                if (const auto spot = SpotOn(a_player, fight.ground.spots, a_place.marker, fight.side, Walk::kComeNear, Walk::kComeFar, seenWithin, true)) {
+                    ref = Spawner::Create(a_player, base, N(spot->at), true).get();
+                    walk = spot->path / Pose::kUnitsPerMeter;
+                    if (!ref) {
+                        fight.side.reset();  // its cell isn't loaded: not the same spot again
+                    } else if (!fight.side) {
+                        fight.side = spot->at;
+                    }
+                    fight.farthest = (std::max)(fight.farthest, walk);
+                }
+            } else {
+                ref = Spawner::PlaceRound(a_player, base, roundCj ? feet : a_place.marker, a_player->GetAngleZ(), fight.tries, !roundCj, kSeenWithin);
+            }
             auto*       actor = ref ? ref->As<RE::Actor>() : nullptr;
             if (!actor) {
                 if (ref) {
@@ -546,10 +619,12 @@ namespace AhShitRim::Turf
                 }
                 return false;
             }
-            state.fight.out.push_back({ actor->CreateRefHandle(), 0.0f, false, kTryCombatEvery });
+            // They came to take it back: none of them runs from a fight.
+            actor->AsActorValueOwner()->SetActorValue(RE::ActorValue::kConfidence, 4.0f);
+            fight.out.push_back({ actor->CreateRefHandle(), 0.0f, false, kTryCombatEvery });
             const auto at = actor->GetPosition();
-            SKSE::log::info("turf: one of {} ({:08X}, base {:08X}) comes in at ({:.0f},{:.0f},{:.0f}), {:.0f} units from CJ", a_place.name, actor->GetFormID(),
-                base->GetFormID(), at.x, at.y, at.z, at.GetDistance(feet));
+            SKSE::log::info("turf: one of {} ({:08X}, base {:08X}) comes in at ({:.0f},{:.0f},{:.0f}), {:.0f} units from CJ{}", a_place.name, actor->GetFormID(),
+                base->GetFormID(), at.x, at.y, at.z, at.GetDistance(feet), walk > 0.0f ? std::format(", {:.0f} m to walk to the place", walk) : "");
             return true;
         }
 
@@ -622,6 +697,80 @@ namespace AhShitRim::Turf
             SKSE::log::info("turf: Grove Street lost {} (zone {},{}): {} place(s) not cleared again, no more NeverResets", name, a_held.zone.x, a_held.zone.y, a_held.places.size());
         }
 
+        // Whom an attacker goes for: whoever is nearest, CJ or a homie of the place.
+        RE::Actor* Nearest(RE::PlayerCharacter* a_player, const RE::NiPoint3& a_at, float& a_metres)
+        {
+            auto* homie = Homies::Nearest(a_at);
+            auto* nearest = homie && homie->GetPosition().GetDistance(a_at) < a_player->GetPosition().GetDistance(a_at) ? homie : a_player;
+            a_metres = nearest->GetPosition().GetDistance(a_at) / Pose::kUnitsPerMeter;
+            return nearest;
+        }
+
+        // Whether a_actor has a bow, a staff or a spell in hand: he fights from where he sees his target.
+        bool Shoots(RE::Actor* a_actor)
+        {
+            for (const bool left : { false, true }) {
+                const auto* object = a_actor->GetEquippedObject(left);
+                const auto* weapon = object ? object->As<RE::TESObjectWEAP>() : nullptr;
+                if (object && (object->Is(RE::FormType::Spell) || (weapon && (weapon->IsBow() || weapon->IsCrossbow() || weapon->IsStaff())))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // An attacker, a frame: set on the nearest of CJ and the homies half a second after it is in, and again every few
+        // seconds while it isn't in a fight. One who neither fights nor comes nearer (it lost sight of everyone and searches
+        // about, stands where there is no way down, or under a ledge with a homie on it) is told again, then put back in near the place, out of view.
+        void StepAttacker(RE::PlayerCharacter* a_player, const Known& a_place, Attacker& a_attacker, RE::Actor* a_actor, float a_delta)
+        {
+            auto& fight = state.fight;
+            a_attacker.age += a_delta;
+            a_attacker.sinceTry += a_delta;
+            if (a_attacker.age < kFightAfter) {
+                return;
+            }
+            float metres = 0.0f;
+            auto* nearest = Nearest(a_player, a_actor->GetPosition(), metres);
+            if (a_attacker.sinceTry >= kTryCombatEvery && !a_actor->IsInCombat()) {
+                a_attacker.sinceTry = 0.0f;
+                const bool fights = a_actor->StartCombat(nearest);
+                if (!a_attacker.fighting) {
+                    SKSE::log::info("turf: {:08X} goes for {} ({})", a_actor->GetFormID(), nearest == a_player ? "CJ" : "a homie", fights ? "fighting" : "won't fight");
+                }
+                a_attacker.fighting = true;
+            }
+            bool       unused = false;
+            const auto target = a_actor->GetActorRuntimeData().currentCombatTarget.get();
+            if (target) {
+                metres = (std::min)(metres, target->GetPosition().GetDistance(a_actor->GetPosition()) / Pose::kUnitsPerMeter);  // one of CJ's followers, or a passer-by
+            }
+            const bool sees = target && a_actor->HasLineOfSight(target.get(), unused);
+            switch (a_attacker.stray.Update(a_delta, metres, sees, Shoots(a_actor))) {
+            case Walk::Stray::Do::Again:
+                a_actor->StopCombat();  // and set on the nearest again half a second on: not in one frame, which Skyrim takes as nothing
+                a_attacker.sinceTry = kTryCombatEvery - 0.5f;
+                break;
+            case Walk::Stray::Do::Back: {
+                const auto was = a_actor->GetPosition();
+                if (fight.ground.spots.empty() || a_player->HasLineOfSight(a_actor, unused)) {
+                    break;  // nobody goes up in smoke before CJ's eyes: he can be shot there
+                }
+                const auto spot = SpotOn(a_player, fight.ground.spots, a_place.marker, std::nullopt, kBackNear, kBackFar, kSeenWithin, true);
+                if (spot && Spawner::Move(a_player, a_actor, N(spot->at))) {
+                    a_actor->StopCombat();
+                    a_attacker.sinceTry = kTryCombatEvery - 0.5f;
+                    fight.broughtBack++;
+                    SKSE::log::info("turf: {:08X} had lost his way at ({:.0f},{:.0f},{:.0f}), {:.0f} m from anyone: back in {:.0f} m to walk from the place", a_actor->GetFormID(),
+                        was.x, was.y, was.z, metres, spot->path / Pose::kUnitsPerMeter);
+                }
+                break;
+            }
+            default:
+                break;
+            }
+        }
+
         // The wave fight, a frame: CJ near the place gets the waves, one once the last is down; the last down is the defence.
         void StepFight(RE::PlayerCharacter* a_player, float a_delta)
         {
@@ -651,28 +800,29 @@ namespace AhShitRim::Turf
                 fight.on = true;
                 SKSE::log::info("turf: CJ is {:.0f} m from {}: the waves come", distance / Pose::kUnitsPerMeter, place->name);
             }
-            PruneLost(a_player);
+            // The ground about the place, read as its cells load. From 200 m off they aren't yet, and as CJ goes away again they
+            // go: the fight waits for him then.
+            const int loaded = Ground::Loaded(a_player, place->marker);
+            if (loaded == 0) {
+                return;
+            }
+            if ((fight.groundIn -= a_delta) <= 0.0f && loaded > fight.ground.cells) {
+                fight.groundIn = kGroundEvery;
+                fight.ground = Ground::Read(a_player, place->marker);
+                fight.ways = std::any_of(fight.ground.spots.begin(), fight.ground.spots.end(), [&](const Walk::Spot& a_spot) { return Walk::Comes(a_spot, W(place->marker)); });
+                fight.emptyRounds = fight.ways ? 0 : fight.emptyRounds;
+            }
+            PruneLost(a_player, a_delta);
             for (auto& attacker : fight.out) {
                 auto  ref = attacker.actor.get();
                 auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
-                if (!actor || actor->IsDead() || !actor->Is3DLoaded()) {
-                    continue;
-                }
-                attacker.age += a_delta;
-                attacker.sinceTry += a_delta;
-                // Set on CJ half a second after it is in, and again every few seconds while it isn't in a fight (one that
-                // won't, or whose fight was dropped, doesn't just stand there and hold up the wave).
-                if (attacker.age >= kFightAfter && attacker.sinceTry >= kTryCombatEvery && !actor->IsInCombat()) {
-                    attacker.sinceTry = 0.0f;
-                    const bool fights = actor->StartCombat(a_player);
-                    if (!attacker.fighting) {
-                        SKSE::log::info("turf: {:08X} goes for CJ ({})", actor->GetFormID(), fights ? "fighting" : "won't fight");
-                    }
-                    attacker.fighting = true;
+                if (actor && !actor->IsDead() && actor->Is3DLoaded()) {
+                    StepAttacker(a_player, *place, attacker, actor, a_delta);
                 }
             }
             fight.retry -= a_delta;
             fight.cool -= a_delta;
+            fight.sinceIn += a_delta;
             const int total = Waves(Contested(state.record, Cities()));
             const int standing = Alive() + fight.toBring;
             switch (NextWave(fight.launched, total, standing)) {
@@ -683,6 +833,9 @@ namespace AhShitRim::Turf
                     if (BringOne(a_player, *place, *held)) {
                         fight.toBring--;
                         fight.cameIn++;
+                        fight.sinceIn = 0.0f;
+                        fight.failed = 0;
+                        fight.blocked = false;
                         if (!roundCj) {
                             fight.emptyRounds = 0;  // the place has ground; a ring round CJ keeps the ring there for the rest of the attack
                         }
@@ -695,7 +848,8 @@ namespace AhShitRim::Turf
                         if (fight.cameIn == 0) {
                             fight.launched--;
                             fight.cool = kWaveCool;
-                            fight.emptyRounds++;
+                            fight.emptyRounds += fight.ways ? 0 : 1;
+                            fight.blocked = fight.ways;  // with a way in it was CJ in it or looking over it: next they come in nearer
                         }
                     }
                 }
@@ -706,6 +860,7 @@ namespace AhShitRim::Turf
                     fight.toBring = WaveSize(Roll());
                     fight.failed = 0;
                     fight.cameIn = 0;
+                    fight.side.reset();
                     fight.retry = 0.0f;
                     SKSE::log::info("turf: wave {} of {} at {}: {} of them", fight.launched, total, place->name, fight.toBring);
                 }
@@ -947,6 +1102,24 @@ namespace AhShitRim::Turf
         return std::any_of(state.fight.out.begin(), state.fight.out.end(), [&](const Attacker& a_attacker) { return a_attacker.actor.get().get() == a_actor; });
     }
 
+    std::optional<Battle> Fighting()
+    {
+        const auto* place = state.fight.on ? AttackKnown() : nullptr;
+        if (!place) {
+            return std::nullopt;
+        }
+        Battle battle{ place->marker, {} };
+        for (const auto& attacker : state.fight.out) {
+            auto  ref = attacker.actor.get();
+            auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
+            if (actor && !actor->IsDead() && actor->Is3DLoaded()) {
+                battle.attackers.push_back(actor);
+            }
+        }
+        battle.press = battle.attackers.empty() ? 0.0f : Walk::Press(state.fight.sinceIn);
+        return battle;
+    }
+
     std::optional<UnderAttack> Attacked()
     {
         std::scoped_lock guard(state.squaresLock);
@@ -986,6 +1159,9 @@ namespace AhShitRim::Turf
         out.alive = Alive();
         out.toBring = state.fight.toBring;
         out.made = static_cast<int>(state.fight.out.size());
+        out.ground = static_cast<int>(state.fight.ground.spots.size());
+        out.broughtBack = state.fight.broughtBack;
+        out.farthest = state.fight.farthest;
         return out;
     }
 
