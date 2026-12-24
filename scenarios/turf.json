@@ -1,0 +1,56 @@
+// Grove Street's turf (docs/DESIGN.md, Grove Street crew, "Turf"): CJ clears Embershard Mine and Grove Street takes its
+// zone. Inside the mine CJ has the player when everyone in it dies (killall): the help box says "Grove Street took",
+// the place is held with NeverResets on its encounter zones, and whose it was is the bases that died there. Out at the
+// mine's map marker the place's homies stand (fresh: in view too) and the radar has the zone in Grove green (a shot with
+// the HUD). Saved and loaded: still held, NeverResets back on (Skyrim doesn't save it). Then the mine leaves the cell
+// buffer, 31 days pass (past iHoursToRespawnCellCleared) and back inside the bandits are still dead. Cell changes here
+// sometimes crash Skyrim in its own code (portal culling, character physics): run it again on an exit 2.
+// scripts/skytest.ps1 run scenarios/turf.json (scenarios/README.md). It saves a TurfTest save in Skyrim's Saves folder.
+{
+  "name": "turf",
+  "steps": [
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "no turf yet, the places read", "cmd": "asr.turf", "clear": true, "expect": ["zones == 0", "squares == 0", "places >= 100"] },
+    { "label": "nothing kills the player", "cmd": "console", "command": "tgm" },
+    { "label": "into Embershard Mine", "cmd": "console", "command": "coc EmbershardMine01" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "the mine, not ours, its bandits", "cmd": "asr.turf", "location": "here",
+      "expect": ["cell == EmbershardMine01", "place.location == 0x000B712C", "place.held == false", "place.cleared == false", "alive >= 1"] },
+    { "label": "CJ takes the player", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "CJ clears it", "cmd": "console", "command": "killall" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "taken: the zone, NeverResets, whose it was", "cmd": "asr.turf", "location": "here",
+      "expect": ["alive == 0", "place.cleared == true", "place.held == true", "place.neverResets == true", "place.bases.length >= 1",
+                 "zones == 1", "squares == 1", "help contains Grove Street took"] },
+
+    { "label": "Skyrim takes the player for the trip", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "out to the mine's map marker", "cmd": "console", "command": "player.moveto 000B6CDF" },
+    { "cmd": "wait", "seconds": 12 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "label": "noon", "cmd": "scene", "presets": "day clear" },
+    { "label": "CJ takes it outside", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "the turf spot fills (in view too)", "cmd": "asr.turf", "fresh": true },
+    { "cmd": "wait", "seconds": 6 },
+    { "label": "the place's homies stand there", "cmd": "asr.turf", "expect": ["homies >= 4", "zones == 1"] },
+    { "label": "the homies at the marker", "cmd": "screenshot", "name": "turf-homies", "camera": "orbit player yaw=180 distance=700 pitch=15", "settle": 1 },
+    { "label": "the radar in Grove green", "cmd": "screenshot", "name": "turf-radar", "hud": true, "settle": 1 },
+
+    { "label": "saved", "cmd": "console", "command": "save TurfTest" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "loaded", "cmd": "asr.load", "save": "TurfTest", "scenario": "idle" },
+    { "label": "still held after the load, NeverResets back on", "cmd": "asr.turf", "location": "0x000B712C",
+      "expect": ["zones == 1", "squares == 1", "place.held == true", "place.neverResets == true", "place.bases.length >= 1"] },
+
+    { "label": "Skyrim takes the player for the wait", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "nothing kills the player (the load undid it)", "cmd": "console", "command": "tgm" },
+    { "label": "the mine out of the cell buffer", "cmd": "console", "command": "pcb" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "31 days later", "cmd": "asr.turf", "location": "0x000B712C", "days": 31, "expect": "place.neverResets == true" },
+    { "label": "back into the mine", "cmd": "console", "command": "coc EmbershardMine01" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "held: the bandits are still dead", "cmd": "asr.turf", "location": "here",
+      "expect": ["cell == EmbershardMine01", "alive == 0", "place.cleared == true", "place.held == true"] },
+    { "label": "mortal again", "cmd": "console", "command": "tgm" }
+  ]
+}

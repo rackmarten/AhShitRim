@@ -8,6 +8,7 @@
 #include "melee.h"
 #include "link/LinkService.h"
 #include "player/Riders.h"
+#include "player/Turf.h"
 #include "wanted.h"
 
 #include <algorithm>
@@ -78,6 +79,7 @@ namespace AhShitRim::Homies
             GateOutside,
             GateInside,
             Town,
+            Turf,  // a place Grove Street took (Turf.h): no hold, always the player's
         };
 
         struct Spot
@@ -136,6 +138,7 @@ namespace AhShitRim::Homies
         {
             bool                     enabled = true;
             int                      spotHomies = Crew::kSpotHomies;
+            int                      turfHomies = Turf::kTurfHomies;
             float                    health = 150.0f;
             float                    damageFactor = Crew::kDamageFactor;
             Crew::FireStyle          fire;  // [Crew] Reaction*, Burst*, Pause*, HitChance*
@@ -498,7 +501,7 @@ namespace AhShitRim::Homies
         {
             const auto x = static_cast<std::uint64_t>(static_cast<std::int64_t>(a_at.x / 64.0f) & 0xFFFFF);
             const auto y = static_cast<std::uint64_t>(static_cast<std::int64_t>(a_at.y / 64.0f) & 0xFFFFF);
-            return (static_cast<std::uint64_t>(a_world & 0xFFFF) << 44) ^ (x << 22) ^ y ^ (static_cast<std::uint64_t>(a_kind) << 62);
+            return (static_cast<std::uint64_t>(a_world & 0xFFFF) << 44) ^ (x << 22) ^ y ^ (static_cast<std::uint64_t>(a_kind) << 60);
         }
 
         int HoldNear(const RE::NiPoint3& a_at, bool* a_walled = nullptr)
@@ -593,6 +596,11 @@ namespace AhShitRim::Homies
                 }
             }
             FindGates(a_player, found);
+            if (world->GetFormID() == kTamriel) {
+                for (auto& t : Turf::SpotsNear(feet, kGateNear * Crew::kMeter)) {
+                    Offer(found, -1, SpotKind::Turf, kTamriel, t.at, t.heading, std::move(t.name));
+                }
+            }
             static std::size_t lastFound = SIZE_MAX;
             if (found.size() != lastFound) {
                 lastFound = found.size();
@@ -600,6 +608,10 @@ namespace AhShitRim::Homies
             }
             // The hold's share, split among its spots of each kind.
             for (auto& s : found) {
+                if (s.kind == SpotKind::Turf) {
+                    s.count = state.turfHomies;
+                    continue;
+                }
                 bool walled = s.kind != SpotKind::Town;
                 const auto share = Crew::ShareFor(walled, state.spotHomies);
                 const int  total = s.kind == SpotKind::Stable ? share.stable : s.kind == SpotKind::GateOutside ? share.gateOutside :
@@ -620,7 +632,7 @@ namespace AhShitRim::Homies
                 s.standing.assign(s.places.size(), 0);
                 s.seen = true;
                 SKSE::log::info("homies: a spot at {} for {} ({:.0f},{:.0f},{:.0f}){}", s.name, s.count, s.centre.x, s.centre.y, s.centre.z,
-                    (state.thanes >> s.hold) & 1 ? "" : ", not the player's hold");
+                    s.kind == SpotKind::Turf ? ", Grove Street's turf" : (state.thanes >> s.hold) & 1 ? "" : ", not the player's hold");
                 state.spots.push_back(std::move(s));
             }
         }
@@ -633,7 +645,8 @@ namespace AhShitRim::Homies
             const auto camera = Wanted::CameraOf(Flat(feet), a_viewHeading);
             int        made = 0;
             for (auto& spot : state.spots) {
-                const bool  ours = (state.thanes >> spot.hold) & 1;
+                // A turf spot is ours while the last scan still found it held (it isn't once Grove Street loses the place).
+                const bool  ours = spot.kind == SpotKind::Turf ? spot.seen : spot.hold >= 0 && ((state.thanes >> spot.hold) & 1);
                 const float distance = spot.world == world ? std::hypot(spot.centre.x - feet.x, spot.centre.y - feet.y) / Crew::kMeter : INFINITY;
                 if (!ours || Crew::Empties(distance, true)) {
                     for (auto& id : spot.standing) {
@@ -1219,6 +1232,7 @@ namespace AhShitRim::Homies
         };
         state.enabled = number("Crew", "Enabled", 1.0f) != 0.0f;
         state.spotHomies = std::clamp(static_cast<int>(number("Crew", "SpotHomies", static_cast<float>(Crew::kSpotHomies))), 0, 15);
+        state.turfHomies = std::clamp(static_cast<int>(number("Crew", "TurfHomies", static_cast<float>(Turf::kTurfHomies))), 0, 15);
         state.health = (std::max)(10.0f, number("Crew", "Health", 150.0f));
         state.damageFactor = (std::max)(0.0f, number("Crew", "DamageFactor", Crew::kDamageFactor));
         const Crew::FireStyle fire;
@@ -1245,8 +1259,8 @@ namespace AhShitRim::Homies
             }
         }
         SKSE::log::info("homies: the followers {}", state.follow ? "follow with Skyrim's follower package" : "keep to San Andreas's formation (KeepOffsetFromActor)");
-        SKSE::log::info("homies: the crew {} ({} homies a hold, health {:.0f}, their shots {:.2f} of CJ's{})", state.enabled ? "is on" : "is off ([Crew] Enabled=0)",
-            state.spotHomies, state.health, state.damageFactor, state.forcedThanes >= 0 ? std::format(", [Debug] CrewThanes={}", state.forcedThanes) : "");
+        SKSE::log::info("homies: the crew {} ({} homies a hold, {} a place on Grove Street's turf, health {:.0f}, their shots {:.2f} of CJ's{})", state.enabled ? "is on" : "is off ([Crew] Enabled=0)",
+            state.spotHomies, state.turfHomies, state.health, state.damageFactor, state.forcedThanes >= 0 ? std::format(", [Debug] CrewThanes={}", state.forcedThanes) : "");
     }
 
     void Update(RE::PlayerCharacter* a_player, const RE::NiPoint3& a_anchor, std::uint32_t a_handover, const Protocol::PlayerState* a_pose, bool a_onFoot,
