@@ -1,0 +1,74 @@
+// Homies who come to help (docs/DESIGN.md, Grove Street crew, "Backup"): CJ in Riverwood, whose square Embershard Mine's and
+// Bleak Falls Barrow's zones have filled in green. Three bandits go for him: nobody follows CJ, and three homies come running
+// from out of view, say so in the help box, shoot, and stand about once it's over, none of them of the crew. Two more bandits
+// at once have the same ones at it again. G takes one of them into the crew: with a troll on them, he rides in CJ's Sandking and
+// comes along to Whiterun in the middle of the fight, the others don't. A lone wolf calls nobody, nor do bandits once Grove Street has let its zones go.
+// scripts/skytest.ps1 run scenarios/crew-backup.json (scenarios/README.md). It switches god mode on and off (tgm).
+{
+  "name": "crew-backup",
+  "steps": [
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "no turf, no titles, no crew", "cmd": "asr.turf", "clear": true, "expect": ["zones == 0", "squares == 0"] },
+    { "label": "Embershard Mine and Bleak Falls Barrow taken", "cmd": "asr.turf", "location": "0x000B712C", "take": true, "expect": "place.held == true" },
+    { "cmd": "asr.turf", "location": "0x00018EE9", "take": true, "expect": "place.held == true" },
+    { "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "label": "noon", "cmd": "scene", "presets": "day clear" },
+    { "label": "nothing kills the player", "cmd": "console", "command": "tgm" },
+    { "label": "CJ takes it", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "Thane of Whiterun: Riverwood's square is filled. Nobody follows", "cmd": "asr.crew", "dismiss": true, "thanes": 1, "expect": "following == 0" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "on green ground, nobody with him", "cmd": "asr.backup", "most": 3, "expect": ["ours == true", "about == 0", "out == false"] },
+
+    { "label": "one wolf", "cmd": "console", "command": "player.placeatme 23ABE 1 600 0" },
+    { "label": "goes for CJ", "cmd": "wait", "until": "animals == 1", "for": "asr.backup", "timeout": 15 },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "nobody comes for that", "cmd": "asr.backup", "expect": ["calls == 0", "about == 0"] },
+    { "cmd": "console", "command": "killall" },
+    { "cmd": "wait", "seconds": 4 },
+
+    { "cmd": "asr.crewstats", "reset": true },
+    { "label": "three bandits", "cmd": "console", "command": "player.placeatme C3CA0 3 900 0" },
+    { "label": "three homies come", "cmd": "wait", "until": "helping == 3", "for": "asr.backup", "timeout": 25 },
+    { "label": "and say so; they aren't of the crew", "cmd": "asr.backup", "expect": ["help contains Your homies heard the fight", "following == 0", "out == true"] },
+    { "cmd": "wait", "seconds": 2 },
+    { "cmd": "screenshot", "name": "crew-backup-fight", "hud": true },
+    { "label": "they hit someone", "cmd": "wait", "until": "hits > 0", "for": "asr.crewstats", "timeout": 30 },
+    { "label": "the fight is over, they hang about", "cmd": "wait", "until": "after >= 2", "for": "asr.backup", "timeout": 60 },
+    { "cmd": "asr.backup", "expect": ["helping == 0", "out == false", "following == 0", "calls == 1"] },
+    { "cmd": "wait", "seconds": 4 },
+    { "cmd": "screenshot", "name": "crew-backup-after", "hud": true },
+    { "label": "two more bandits, long before anyone new would come", "cmd": "console", "command": "player.placeatme C3CA0 2 900 0" },
+    { "label": "those still about are at it again", "cmd": "wait", "until": "helping >= 2", "for": "asr.backup", "timeout": 25 },
+    { "label": "and nobody else", "cmd": "asr.backup", "expect": ["calls == 2", "about <= 3"] },
+    { "label": "over again", "cmd": "wait", "until": "after >= 2", "for": "asr.backup", "timeout": 60 },
+    { "label": "G at one of them", "cmd": "asr.crewkey", "at": "asr.free:0", "aim": true, "expect": "following == 1" },
+    { "label": "he is of the crew now", "cmd": "asr.backup", "expect": ["following == 1", "after >= 1"] },
+
+    { "label": "a frost troll, which takes them a while", "cmd": "console", "command": "player.placeatme 23ABB 1 900 0" },
+    { "label": "the rest are at it", "cmd": "wait", "until": "helping >= 1", "for": "asr.backup", "timeout": 25 },
+    { "label": "a Sandking", "cmd": "asr.spawn", "model": 495 },
+    { "label": "CJ gets in", "cmd": "asr.enter", "expect": "model == 495" },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "his crew's one rides, nobody else", "cmd": "asr.backup", "expect": ["following == 1", "helping >= 1", "riding == 1"] },
+    { "label": "CJ out", "cmd": "asr.exit" },
+    { "label": "still at it", "cmd": "asr.backup", "expect": ["helping >= 1", "following == 1"] },
+    { "label": "CJ is off in the middle of it", "cmd": "console", "command": "coc WhiterunExterior01" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "his one comes along, nobody of the rest does", "cmd": "asr.backup", "expect": ["following == 1", "after == 0", "helping == 0", "out == false"] },
+    { "cmd": "asr.crew", "dismiss": true, "thanes": 0, "expect": "following == 0" },
+
+    { "label": "nothing green any more", "cmd": "asr.turf", "clear": true, "expect": "zones == 0" },
+    { "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "off the turf", "cmd": "asr.backup", "most": 3, "expect": ["ours == false", "about == 0"] },
+    { "label": "two bandits", "cmd": "console", "command": "player.placeatme C3CA0 2 900 0" },
+    { "label": "they fight CJ", "cmd": "wait", "until": "people >= 1", "for": "asr.backup", "timeout": 15 },
+    { "cmd": "wait", "seconds": 6 },
+    { "label": "nobody comes", "cmd": "asr.backup", "expect": ["calls == 0", "about == 0"] },
+    { "cmd": "console", "command": "killall" },
+    { "label": "mortal again", "cmd": "console", "command": "tgm" },
+    { "label": "the game's own titles", "cmd": "asr.crew", "recruit": 0, "thanes": -1 }
+  ]
+}

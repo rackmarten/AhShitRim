@@ -1,8 +1,8 @@
 // The \ menu (docs/DESIGN.md, "The \ menu"), the game-free half: San Andreas's standard menu (Ammu-Nation's look) with one
-// row for each section: Vehicles, Tuning and Wardrobe. A section is a plug-in:
+// row for each section: Vehicles, Tuning, Wardrobe and Homies. A section is a plug-in:
 // it says whether it can work now (a row that can't stays in the list in dark grey and says why), and builds its pages from
 // what CJ and his vehicle are now. The menu keeps where the player is (a stack of rows) and turns CJ's actions into what to
-// do: spawn a vehicle, tune the one he drives. Pages are built again every frame, so the pose San Andreas sends is always
+// do: spawn a vehicle, tune the one he drives, call the crew. Pages are built again every frame, so the pose San Andreas sends is always
 // what's drawn. Header-only and free of game types, so the protocol tests cover it; skse/src/player/DebugMenu.cpp feeds
 // it and draws it with SaHud.
 //
@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../ahshitrim_protocol.h"
+#include "crew.h"
 #include "tuning.h"
 #include "vehicle_kinds.h"
 #include "wardrobe.h"
@@ -45,6 +46,8 @@ namespace AhShitRim::DebugMenu
         std::uint8_t       paintJobs = 0;
         bool               hydraulics = true;  // its handling takes them
         std::array<std::uint32_t, Wardrobe::kPartCount> worn{};  // v42: the texture key CJ wears in each clothes part (Wardrobe::Outfit::Worn), 0 for none; the caller fills it
+        bool               crewOn = false;  // the Grove Street crew is on; the caller fills these two
+        int                crew = 0;        // how many follow CJ or are on their way to
 
         bool Wears(std::uint16_t a_part) const
         {
@@ -79,6 +82,8 @@ namespace AhShitRim::DebugMenu
         Tune,   // tuneKind, arg0, arg1
         Wear,   // item: an index into Wardrobe::Catalogue
         Strip,  // arg0: the clothes part to take everything off
+        Call,   // arg0: how many more homies come to CJ, 0 for the whole crew
+        SendHome,  // the crew goes
     };
 
     struct Action
@@ -103,6 +108,19 @@ namespace AhShitRim::DebugMenu
             Action action;
             action.what = Do::Strip;
             action.arg0 = a_part;
+            return action;
+        }
+        static Action Call(std::uint8_t a_count)
+        {
+            Action action;
+            action.what = Do::Call;
+            action.arg0 = a_count;
+            return action;
+        }
+        static Action SendHome()
+        {
+            Action action;
+            action.what = Do::SendHome;
             return action;
         }
         static Action Spawn(std::uint16_t a_model, bool a_airborne)
@@ -611,6 +629,53 @@ namespace AhShitRim::DebugMenu
         bool  _stale = false;
         int   _held = 0;
         float _heldFor = 0.0f;
+    };
+
+    // ---- Homies ----
+
+    // Grove Street homies called to where CJ stands, following him at once: for when a door or fast travel lost them. As many as
+    // San Andreas's group holds, whatever Thane titles he has (G still goes by those).
+    class HomiesSection final : public Section
+    {
+    public:
+        std::string Name() const override { return "Homies"; }
+
+        bool Available(const Context& a_context, std::string& a_why) const override
+        {
+            if (!a_context.crewOn) {
+                a_why = "The crew is off in AhShitRim.ini.";
+                return false;
+            }
+            if (a_context.inVehicle) {
+                a_why = "Get out of the vehicle first.";
+                return false;
+            }
+            return true;
+        }
+
+        Page Build(const Context& a_context, const std::vector<int>&) const override
+        {
+            Page page;
+            page.title = "Homies";
+            Row one;
+            one.name = "Call a homie";
+            one.value = std::to_string(a_context.crew) + "/" + std::to_string(Crew::kFollowerMax);
+            one.available = a_context.crew < Crew::kFollowerMax;
+            one.why = "Your crew is full.";
+            one.action = Action::Call(1);
+            page.rows.push_back(std::move(one));
+            Row all;  // with a full crew too: it brings the ones who are far off
+            all.name = "Call the whole crew";
+            all.action = Action::Call(0);
+            page.rows.push_back(std::move(all));
+            Row home;
+            home.name = "Send them home";
+            home.available = a_context.crew > 0;
+            home.why = "Nobody follows you.";
+            home.action = Action::SendHome();
+            page.rows.push_back(std::move(home));
+            return page;
+        }
     };
 
     class Menu

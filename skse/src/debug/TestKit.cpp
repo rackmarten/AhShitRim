@@ -1611,6 +1611,35 @@ namespace AhShitRim::TestKit
                         { "torsoErr", Round(lean->torsoErr, 0.1) }, { "ref", SkseTestKit::FormId(lean->ref) } };
                 });
 
+            SkseTestKit::AddCommand("asr.backup", "[most=<n>]",
+                "The homies who come when CJ fights on Grove Street's turf: how many help now (helping), hang about after (after), the calls so far "
+                "(calls), whether one is on (out), who fights CJ (people, and anything else but small animals; animals, the small ones), whether he stands on green ground (ours) and how many homies ride with him (riding). most= sets how "
+                "many come at the most ([Crew] BackupHomies; 0 for nobody) and forgets the rest between calls and the count",
+                [](Call& a_call) -> Json {
+                    if (a_call.Has("most")) {
+                        Homies::DebugBackupMost(static_cast<int>(a_call.Number("most", 3.0)));
+                    }
+                    const auto now = Homies::DebugBackupNow();
+                    int        riding = 0;
+                    if (auto* lists = RE::ProcessLists::GetSingleton()) {
+                        for (auto& handle : lists->highActorHandles) {
+                            const auto actor = handle.get();
+                            riding += actor && Homies::IsHomie(actor.get()) && Homies::DebugProbeOf(actor.get()).rides ? 1 : 0;
+                        }
+                    }
+                    return JsonObject{ { "helping", now.helping }, { "after", now.after }, { "calls", now.calls }, { "out", now.out }, { "people", now.people },
+                        { "animals", now.animals }, { "ours", now.ours }, { "riding", riding }, { "following", Homies::DebugCount(true) }, { "about", Homies::DebugCount(false) },
+                        { "help", SaHud::DebugHelp() } };
+                });
+
+            SkseTestKit::AddCommand("asr.stroll", "",
+                "Every homie standing about is due a stroll now (one in four of a group at a time sets off); answers with who strolls and how many did",
+                [](Call&) -> Json {
+                    Homies::DebugStrollNow();
+                    const auto feet = Homies::DebugFeetNow();
+                    return JsonObject{ { "strolling", feet.strolling }, { "strolls", feet.strolls }, { "about", Homies::DebugCount(false) } };
+                });
+
             SkseTestKit::AddCommand("asr.crewstats", "[reset=<bool>]",
                 "The crew's counters since the last reset: Skyrim subtitles of theirs taken off and voice handles stopped (Hush), puts "
                 "of the follow package, gear taken off, and everyone a homie has had as his target (targeted, refs)",
@@ -3962,7 +3991,8 @@ namespace AhShitRim::TestKit
                         each.emplace_back(line);
                     }
                     out["feet"] = JsonObject{ { "each", std::move(each) }, { "apart", Round(feet.apart) }, { "walking", feet.walking }, { "walks", feet.walks }, { "arrived", feet.arrived },
-                        { "atPost", feet.atPost } };
+                        { "atPost", feet.atPost }, { "strolling", feet.strolling }, { "strolls", feet.strolls },
+                        { "lastStroll", Round(feet.lastStroll) } };
                     out["help"] = SaHud::DebugHelp();
                     out["daysPassed"] = calendar ? Json(calendar->GetDaysPassed()) : Json(nullptr);
                     return out;

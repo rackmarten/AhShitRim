@@ -25,7 +25,7 @@
     { "label": "\\ opens the menu on foot", "cmd": "asr.key", "keys": "dik:0x2B", "close": false },
     { "cmd": "wait", "seconds": 0.5 },
     { "label": "Vehicles and Wardrobe, Tuning in brackets (dark grey, CJ is on foot); the highlight on Vehicles", "cmd": "asr.menu",
-      "expect": ["open == true", "title == Menu", "rows.length == 3", "rows.0 == \"> Vehicles\"", "rows.1 == \"  [Tuning]\"", "rows.2 == \"  Wardrobe\"", "depth == 0"] },
+      "expect": ["open == true", "title == Menu", "rows.length == 4", "rows.0 == \"> Vehicles\"", "rows.1 == \"  [Tuning]\"", "rows.2 == \"  Wardrobe\"", "depth == 0"] },
     { "cmd": "screenshot", "name": "menu-foot", "hud": true },
 
     { "label": "S: down to Tuning", "cmd": "asr.keyhold", "key": "s", "seconds": 0.15 },
@@ -36,7 +36,7 @@
     { "label": "still on the list, and the help box still says why", "cmd": "asr.menu", "expect": ["depth == 0", "title == Menu", "why matches Get in a vehicle first"] },
     { "label": "S: Wardrobe, which works on foot: the help box shows the keys, not a reason", "cmd": "asr.keyhold", "key": "s", "seconds": 0.15 },
     { "cmd": "asr.menu", "expect": ["selected == 2", "why.length == 0"] },
-    { "label": "W twice: back up to Vehicles (W/S wrap round the three rows)", "cmd": "asr.keyhold", "key": "w", "seconds": 0.15 },
+    { "label": "W twice: back up to Vehicles (W/S wrap round the rows)", "cmd": "asr.keyhold", "key": "w", "seconds": 0.15 },
     { "cmd": "asr.keyhold", "key": "w", "seconds": 0.15 },
     { "cmd": "asr.menu", "expect": ["selected == 0"] },
 

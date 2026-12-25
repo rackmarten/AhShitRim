@@ -1,13 +1,16 @@
 #include "player/Homies.h"
 
 #include "Ini.h"
+#include "backup.h"
 #include "body.h"
 #include "body/ModelView.h"
 #include "crew.h"
 #include "hud/SaHud.h"
+#include "idles.h"
 #include "melee.h"
 #include "link/LinkService.h"
 #include "player/Ground.h"
+#include "player/Police.h"
 #include "player/Riders.h"
 #include "player/Spawner.h"
 #include "player/Turf.h"
@@ -53,6 +56,10 @@ namespace AhShitRim::Homies
         constexpr float      kRunSpeed = Crew::Stride::kRunGang * Crew::kMeter;  // units a second: San Andreas's gang run, so his feet don't slide
         constexpr float      kGroundOver = 90.0f, kGroundUnder = 120.0f;  // units above and below the navmesh the real ground is looked for
         constexpr int        kMakesPerFrame = 2;
+        constexpr float      kCallNear = 15.0f;          // metres: the menu's whole crew: one further off than this comes to CJ again
+        constexpr float      kHelpTryEvery = 0.2f;       // seconds between looks for a spot for the next who comes to help
+        constexpr float      kStrollNear = 70.0f;        // metres from CJ they bother to stroll
+        constexpr float      kStrollStop = 2.0f;         // metres: CJ this near stops one
         constexpr int        kRegroupTries = 5;          // spots behind CJ tried to put a straggler back on
         constexpr float      kRegroupRise = 300.0f;      // units: a spot this far above or below the player is a ledge
         constexpr float      kRegroupGain = 10.0f;       // metres nearer CJ a straggler must come to be moved at all
@@ -99,7 +106,8 @@ namespace AhShitRim::Homies
             RE::NiPoint3  centre;
             float         heading = 0.0f;
             int           count = 0;
-            Ground::Map   ground;     // on turf: the ground round it, which they move on in a fight
+            Ground::Map   ground;     // the ground round it, which they move on: on turf read as they come, elsewhere for the first stroll
+            bool          groundTried = false;  // read for a stroll
             std::size_t   posts = 0;  // that many of the places, the first, were taken from it (Walk::Posts)
             std::vector<Crew::Standing> places;
             std::vector<RE::FormID>     standing;  // per place: the homie there, 0 for none
@@ -134,6 +142,11 @@ namespace AhShitRim::Homies
             RE::NiPoint3    to;           // where he walks to
             std::vector<Walk::Vec3> way;  // and the points on the way there
             int             postTries = 0;
+            RE::NiPoint3    home;         // where he was put: his strolls stay round it
+            bool            strolling = false;
+            float           strollIn = 0.0f;
+            bool            backup = false;  // he came to help (IsBackup); standing about after the fight he's no follower
+            float           after = 0.0f;    // seconds since that was over
             RE::ActorHandle target;
             bool            aiming = false, firing = false;
             RE::NiPoint3    aim;
@@ -178,6 +191,16 @@ namespace AhShitRim::Homies
             std::vector<RE::ObjectRefHandle> markers;  // ground probes, deleted the next frame
             std::vector<Bound>       bound;
             std::uint32_t            roll = 0x9E3779B9u;
+            std::vector<Remembered>  called;       // homies the menu called, to be made at CJ
+            bool                     strolls = true;     // [Crew] Strolls
+            int                      backupHomies = Backup::kMost;  // [Crew] BackupHomies
+            Backup::Call             call;
+            Backup::Foes             foes;         // who fights CJ or the crew near him, at the last look
+            int                      coming = 0;   // who are still to come to help
+            int                      came = 0, helpTry = 0;
+            float                    comeFor = 0.0f, helpIn = 0.0f;
+            int                      calls = 0, strolled = 0;  // the test kit
+            float                    lastStroll = 0.0f;           // and how far the last one went, metres
             std::vector<bool>        keys;  // G presses waiting for the next Update: whether the aim key was held
             RE::TESPackage*          follow = nullptr;  // kFollowPackage, or null to keep them in formation the old way
             unsigned                 followPuts = 0, gearStripped = 0;
@@ -216,7 +239,7 @@ namespace AhShitRim::Homies
 
         int Followers()
         {
-            return static_cast<int>(std::count_if(state.homies.begin(), state.homies.end(), [](const Homie& a_h) { return a_h.follower; }));
+            return static_cast<int>(std::count_if(state.homies.begin(), state.homies.end(), [](const Homie& a_h) { return a_h.follower && !a_h.backup; }));
         }
 
         // ---- Papyrus (KeepOffsetFromActor has no CommonLib function) ----
@@ -454,6 +477,8 @@ namespace AhShitRim::Homies
             h.follower = a_follower;
             h.post = a_at;
             h.postHeading = a_heading;
+            h.home = a_at;
+            h.strollIn = Walk::StrollWait(static_cast<float>(Roll() >> 8) / 16777216.0f);
             h.health = (std::max)(0.05f, a_healthShare);
             h.burst = Crew::Burst(Roll(), state.fire);
             if (a_follower) {
@@ -507,7 +532,7 @@ namespace AhShitRim::Homies
             }
             for (auto& h : state.homies) {
                 auto* actor = Get(h);
-                if (a_rememberFollowers && h.follower && (!actor || !actor->IsDead())) {
+                if (a_rememberFollowers && h.follower && !h.backup && (!actor || !actor->IsDead())) {
                     state.remake.push_back({ h.model, h.weapon, ShareOf(h, actor) });
                 }
                 Leave(h, a_why);
@@ -750,7 +775,7 @@ namespace AhShitRim::Homies
         int FreeFormation()
         {
             for (int i = 0; i < Crew::kFollowerMax; i++) {
-                if (std::none_of(state.homies.begin(), state.homies.end(), [&](const Homie& a_h) { return a_h.follower && a_h.formation == i; })) {
+                if (std::none_of(state.homies.begin(), state.homies.end(), [&](const Homie& a_h) { return a_h.follower && !a_h.backup && a_h.formation == i; })) {
                     return i;
                 }
             }
@@ -842,7 +867,8 @@ namespace AhShitRim::Homies
             }
         }
 
-        void Join(RE::PlayerCharacter* a_player, Homie& a_homie)
+        // One standing about comes after CJ.
+        void Follow(RE::PlayerCharacter* a_player, Homie& a_homie)
         {
             auto* actor = Get(a_homie);
             if (!actor) {
@@ -857,16 +883,167 @@ namespace AhShitRim::Homies
             }
             a_homie.feet = {};
             a_homie.way.clear();
+            a_homie.strolling = false;
             // Out of any fight first: whoever fought him while his AI was off, Skyrim would have him flee from.
             actor->StopCombat();
             Spawner::Unlink(actor);
+            a_homie.formation = a_homie.backup ? Crew::kFollowerMax - 1 : FreeFormation();
             a_homie.follower = true;
             a_homie.spot = 0;
-            a_homie.formation = FreeFormation();
             actor->GetActorRuntimeData().boolBits.set(RE::Actor::BOOL_BITS::kPlayerTeammate);
             actor->EnableAI(true);
             TellPlace(a_player, a_homie);
+        }
+
+        void Join(RE::PlayerCharacter* a_player, Homie& a_homie)
+        {
+            if (!Get(a_homie)) {
+                return;
+            }
+            a_homie.backup = false;
+            Follow(a_player, a_homie);
             SKSE::log::info("homies: {:08X} joins the crew ({} of {}), place {}", a_homie.id, Followers(), Crew::SizeFor(Titles()), a_homie.formation);
+        }
+
+        void Still(RE::Actor* a_actor)
+        {
+            if (auto* controller = a_actor->GetCharController()) {
+                controller->SetLinearVelocityImpl(RE::hkVector4(0.0f, 0.0f, 0.0f, 0.0f));
+                controller->fallStartHeight = a_actor->GetPosition().z;
+                controller->fallTime = 0.0f;
+            }
+        }
+
+        // One who came to help stays where he is, the fight over.
+        void StandDown(Homie& a_homie)
+        {
+            auto* actor = Get(a_homie);
+            a_homie.follower = false;
+            a_homie.after = 0.0f;
+            if (!actor || actor->IsDead()) {
+                return;
+            }
+            CallActor(actor, "ClearKeepOffsetFromActor");
+            actor->GetActorRuntimeData().boolBits.reset(RE::Actor::BOOL_BITS::kPlayerTeammate);
+            actor->StopCombat();
+            actor->EnableAI(false);
+            Still(actor);
+            a_homie.home = a_homie.post = actor->GetPosition();
+            a_homie.postHeading = actor->GetAngleZ();
+        }
+
+        // CJ's fights on Grove Street's turf (Backup::Call): who hung about from the last one goes at it again, and the rest come
+        // in out of view behind CJ and run up, one at a time.
+        void Help(RE::PlayerCharacter* a_player, float a_viewHeading, bool a_onFoot, float a_delta)
+        {
+            const bool ours = state.backupHomies > 0 && a_onFoot && !state.remakePending && state.fresh <= 0.0f && !Turf::Fighting() && Turf::Ours(a_player);
+            const auto feet = a_player->GetPosition();
+            auto       foes = state.foes;
+            if (state.call.Out() && Turf::Fighting()) {
+                foes.people++;  // a counter-attack came on top: they stay at it till that's over too
+            }
+            const bool about = std::any_of(state.homies.begin(), state.homies.end(), [&](const Homie& a_h) {
+                auto* actor = a_h.backup && !a_h.follower ? Get(a_h) : nullptr;
+                return actor && !actor->IsDead() && actor->GetPosition().GetDistance(feet) <= Backup::kNear * Crew::kMeter;
+            });
+            switch (state.call.Update(a_delta, ours, foes, about)) {
+            case Backup::Call::Do::Come: {
+                int there = 0, again = 0;
+                for (auto& h : state.homies) {
+                    auto* actor = Get(h);
+                    if (!actor || actor->IsDead() || actor->GetPosition().GetDistance(feet) > Backup::kNear * Crew::kMeter) {
+                        continue;
+                    }
+                    there++;
+                    if (h.backup && !h.follower) {
+                        Follow(a_player, h);
+                        again++;
+                    }
+                }
+                state.coming = !state.call.Fresh() ? 0 :
+                    Backup::Count(there, static_cast<int>(Protocol::kCrewMax) - static_cast<int>(state.homies.size()), state.backupHomies);
+                state.came = again;
+                state.comeFor = Backup::kTryFor;
+                state.helpTry = 0;
+                state.helpIn = 0.0f;
+                state.calls++;
+                SKSE::log::info("homies: CJ is in a fight on Grove Street's turf ({} people, {} animals): {} there, {} of them back at it, {} to come", state.foes.people,
+                    state.foes.animals, there, again, state.coming);
+                if (state.coming + again == 0) {
+                    state.call.Nobody();
+                }
+                break;
+            }
+            case Backup::Call::Do::Over: {
+                int stay = 0;
+                for (auto& h : state.homies) {
+                    if (h.backup && h.follower) {
+                        StandDown(h);
+                        stay++;
+                    }
+                }
+                state.coming = 0;
+                SKSE::log::info("homies: the fight on the turf is over: {} who came hang about", stay);
+                break;
+            }
+            default: break;
+            }
+            if (state.coming <= 0) {
+                return;
+            }
+            if ((state.comeFor -= a_delta) <= 0.0f) {
+                SKSE::log::info("homies: no spot out of view for {} more to come from", state.coming);
+                state.coming = 0;
+                if (state.came == 0) {
+                    state.call.Nobody();
+                }
+                return;
+            }
+            if ((state.helpIn -= a_delta) > 0.0f) {
+                return;
+            }
+            state.helpIn = kHelpTryEvery;
+            const auto   camera = Wanted::CameraOf(Flat(feet), a_viewHeading);
+            const auto   spot = Wanted::SpawnSpot(Flat(feet), a_viewHeading, state.helpTry++);
+            RE::NiPoint3 at;
+            if (!GroundAt(a_player, RE::NiPoint3(spot.x, spot.y, feet.z + 50.0f), at) || std::abs(at.z - feet.z) > 2.0f * kRegroupRise ||
+                Wanted::InView(camera, a_viewHeading, Flat(at))) {
+                return;
+            }
+            auto* h = Make(a_player, at, Pose::HeadingOf(feet.x - at.x, feet.y - at.y), Crew::ModelFor(Roll()), Crew::WeaponFor(Titles(), Roll()), true);
+            if (!h) {
+                return;
+            }
+            h->backup = true;
+            h->formation = Crew::kFollowerMax - 1 - state.came % Crew::kFollowerMax;  // from the back: the crew's own places are free for it
+            TellPlace(a_player, *h);
+            SKSE::log::info("homies: {:08X} heard the fight and comes to help from {:.0f} m off", h->id, at.GetDistance(feet) / Crew::kMeter);
+            if (state.came++ == 0) {
+                SaHud::ShowHelp("Your homies heard the fight: they're coming to help.", 5.0f, HudHelp::Kind::News);
+            }
+            state.coming--;
+        }
+
+        // The homies the menu called, one a frame, at CJ's back.
+        void Bring(RE::PlayerCharacter* a_player)
+        {
+            if (state.called.empty()) {
+                return;
+            }
+            const auto r = state.called.front();
+            state.called.erase(state.called.begin());
+            const auto   feet = a_player->GetPosition();
+            const float  heading = a_player->GetAngleZ();
+            const int    formation = FreeFormation();
+            RE::NiPoint3 at;
+            if (!GroundAt(a_player, N(Crew::FormationAt(V(feet), heading, formation)) + RE::NiPoint3(0.0f, 0.0f, 50.0f), at) || std::abs(at.z - feet.z) > kRegroupRise) {
+                at = feet;
+            }
+            if (auto* h = Make(a_player, at, heading, r.model, r.weapon, true, r.health)) {
+                h->formation = formation;
+                TellPlace(a_player, *h);
+                SKSE::log::info("homies: {:08X} called from the menu, {:.0f} m from CJ, {} following", h->id, at.GetDistance(feet) / Crew::kMeter, Followers());
+            }
         }
 
         void Dismiss(Homie& a_homie)
@@ -921,7 +1098,7 @@ namespace AhShitRim::Homies
                 SKSE::log::info("homies: G while aiming, at no homie");
                 return;
             }
-            if (it->follower) {
+            if (it->follower && !it->backup) {
                 Dismiss(*it);
                 state.homies.erase(it);
                 return;
@@ -1059,6 +1236,7 @@ namespace AhShitRim::Homies
             std::vector<Enemy>           enemies;
             const float                  now = RE::GetDurationOfApplicationRunTime() / 1000.0f;
             std::vector<std::pair<RE::FormID, float>> animals;
+            Backup::Foes                              foes;
             for (auto& handle : lists->highActorHandles) {
                 auto  ptr = handle.get();
                 auto* actor = ptr.get();
@@ -1080,8 +1258,14 @@ namespace AhShitRim::Homies
                     }
                 }
                 auto* foe = actor->GetActorRuntimeData().currentCombatTarget.get().get();
-                enemies.push_back({ actor, actor->GetPosition().GetDistance(cj) <= kTargetRange * Crew::kMeter, foe && IsHomie(foe) });
+                const bool nearCj = actor->GetPosition().GetDistance(cj) <= kTargetRange * Crew::kMeter;
+                enemies.push_back({ actor, nearCj, foe && IsHomie(foe) });
+                if (nearCj && actor->IsInCombat() && foe && (foe == a_player || IsHomie(foe)) && !Turf::IsAttacker(actor) && !Police::OfThePursuit(actor)) {
+                    const float health = actor->GetActorValueMax(RE::ActorValue::kHealth);
+                    (Backup::Small(actor->HasKeywordString("ActorTypeAnimal"), health) ? foes.animals : foes.people)++;
+                }
             }
+            state.foes = foes;
             state.animalsFighting = std::move(animals);  // one that stopped fighting starts over
             for (auto& h : state.homies) {
                 auto* actor = Get(h);
@@ -1118,8 +1302,9 @@ namespace AhShitRim::Homies
         // Skyrim made him flee whoever attacked him (its FleePackage), and as his fights are called off (Calm) crashed in it.
         void Step(Homie& a_homie, RE::Actor* a_actor, const Ground::Map& a_ground, float a_delta)
         {
-            const auto was = a_actor->GetPosition();
-            const auto on = Walk::Along(a_homie.way, V(was), kRunSpeed * a_delta);
+            const auto  was = a_actor->GetPosition();
+            const float speed = a_homie.strolling ? Crew::Stride::Natural(a_homie.model, Scene::Motion::Walk) * Crew::kMeter : kRunSpeed;
+            const auto  on = Walk::Along(a_homie.way, V(was), speed * a_delta);
             auto       to = N(on);
             // The navmesh runs a little over or under what it's laid on: the real ground, where there is some near it.
             if (const int t = Walk::TriangleAt(a_ground.mesh, on); t >= 0) {
@@ -1140,32 +1325,118 @@ namespace AhShitRim::Homies
             }
         }
 
+        // The ground round a hold's place, read once when it's first needed (turf's is read as its homies come).
+        void ReadGround(RE::PlayerCharacter* a_player, Spot& a_spot)
+        {
+            if (a_spot.ground.mesh.empty() && !a_spot.groundTried && Ground::Loaded(a_player, a_spot.centre) > 0) {
+                a_spot.groundTried = true;
+                a_spot.ground = Ground::Read(a_player, a_spot.centre);
+            }
+        }
+
+        // A stroll is over, there or cut short: he stands where he is now, turned to whoever is beside him.
+        void EndStroll(Homie& a_homie, RE::Actor* a_actor)
+        {
+            a_homie.strolling = false;
+            a_homie.way.clear();
+            a_homie.feet.walking = false;
+            a_homie.strollIn = Walk::StrollWait(static_cast<float>(Roll() >> 8) / 16777216.0f);
+            state.lastStroll = a_actor->GetPosition().GetDistance(a_homie.post) / Crew::kMeter;  // his post was where he set off
+            a_homie.post = a_actor->GetPosition();
+            a_homie.postHeading = a_actor->GetAngleZ();
+            float nearest = Idles::kCompany * Crew::kMeter;
+            for (const auto& o : state.homies) {
+                auto* other = &o != &a_homie ? Get(o) : nullptr;
+                if (!other || other->IsDead()) {
+                    continue;
+                }
+                const auto to = other->GetPosition() - a_homie.post;
+                if (const float d = to.Length(); d < nearest && d > 1.0f) {
+                    nearest = d;
+                    a_homie.postHeading = Pose::HeadingOf(to.x, to.y);
+                }
+            }
+            a_actor->SetHeading(a_homie.postHeading);
+        }
+
+        // One standing about at a_spot is due a stroll: whether he sets off.
+        bool Stroll(RE::PlayerCharacter* a_player, Homie& a_homie, RE::Actor* a_actor, Spot& a_spot, float a_delta)
+        {
+            if (!state.strolls || (a_homie.strollIn -= a_delta) > 0.0f) {
+                return false;
+            }
+            a_homie.strollIn = 5.0f;  // looked at again
+            const auto  at = a_actor->GetPosition();
+            const auto  cj = a_player->GetPosition();
+            const float off = at.GetDistance(cj) / Crew::kMeter;
+            if (a_homie.target || off < kStrollStop || off > kStrollNear || a_actor->IsInRagdollState()) {
+                return false;
+            }
+            std::vector<Walk::Vec3> others{ V(cj) };
+            int                     about = 1, walking = 0;
+            for (const auto& o : state.homies) {
+                auto* other = &o != &a_homie ? Get(o) : nullptr;
+                if (!other || other->IsDead()) {
+                    continue;
+                }
+                others.push_back(V(o.feet.walking ? o.to : other->GetPosition()));
+                about += o.spot == a_homie.spot ? 1 : 0;
+                walking += o.spot == a_homie.spot && o.feet.walking ? 1 : 0;
+            }
+            if (walking >= Walk::Strollers(about)) {
+                return false;
+            }
+            ReadGround(a_player, a_spot);
+            const auto to = Walk::PickStroll(a_spot.ground.spots, V(a_homie.home), V(at), others, Roll());
+            auto       way = to ? Walk::Route(a_spot.ground.mesh, V(at), *to, Walk::kStrollWay) : std::vector<Walk::Vec3>{};
+            if (way.empty()) {
+                a_homie.strollIn = 20.0f;
+                return false;
+            }
+            a_homie.way = std::move(way);
+            a_homie.to = N(*to);
+            a_homie.strolling = true;
+            a_homie.feet.Went();
+            state.strolled++;
+            return true;
+        }
+
         // The homies of the place under attack, a frame (Walk::Footwork): spread out over its ground as the fight starts, they
-        // shoot from where they stand and run to another spot between, and go back to their posts once it is over.
-        void Move(RE::PlayerCharacter* a_player, float a_delta)
+        // shoot from where they stand and run to another spot between, and go back to their posts once it is over. With nothing on,
+        // whoever stands about anywhere strolls a little (Stroll). a_aiming: CJ aims, maybe at one of them for G: they stand.
+        void Move(RE::PlayerCharacter* a_player, bool a_aiming, float a_delta)
         {
             const auto battle = Turf::Fighting();
             const auto roll = [] { return static_cast<float>(Roll() >> 8) / 16777216.0f; };
             for (auto& h : state.homies) {
                 auto*      actor = h.follower ? nullptr : Get(h);
-                const auto spot = std::find_if(state.spots.begin(), state.spots.end(), [&](const Spot& a_s) { return a_s.kind == SpotKind::Turf && a_s.key == h.spot; });
+                const auto spot = std::find_if(state.spots.begin(), state.spots.end(), [&](const Spot& a_s) { return a_s.key == h.spot; });
                 if (!actor || spot == state.spots.end()) {
                     continue;
                 }
                 if (actor->IsDead() || !actor->Is3DLoaded()) {
                     h.feet = {};
                     h.way.clear();
+                    h.strolling = false;
                     continue;
                 }
-                const bool fight = battle && spot->centre.GetDistance(battle->at) < 1.0f;
+                const bool fight = battle && spot->kind == SpotKind::Turf && spot->centre.GetDistance(battle->at) < 1.0f;
                 const auto at = actor->GetPosition();
+                if (h.strolling && (fight || a_aiming || h.target || at.GetDistance(a_player->GetPosition()) < kStrollStop * Crew::kMeter)) {
+                    EndStroll(h, actor);
+                }
                 if (fight) {
                     h.postTries = 0;
                     if (!h.feet.fighting && Ground::Loaded(a_player, spot->centre) > spot->ground.cells) {
                         spot->ground = Ground::Read(a_player, spot->centre);  // more of it is loaded than when they came
                     }
                 } else if (!h.feet.walking && !h.feet.fighting && (h.postTries >= kPostTries || at.GetDistance(h.post) <= kPostWithin * Crew::kMeter)) {
+                    if (!a_aiming) {
+                        Stroll(a_player, h, actor, *spot, a_delta);
+                    }
                     continue;  // the common case: he stands about
+                } else if (ReadGround(a_player, *spot); spot->ground.mesh.empty()) {
+                    continue;  // pushed off his place with no ground to walk back on
                 }
                 std::optional<Walk::Vec3> foe;
                 float                     off = INFINITY;
@@ -1190,6 +1461,10 @@ namespace AhShitRim::Homies
                 };
                 switch (h.feet.Update(a_delta, fight, off, static_cast<bool>(h.target), h.way.empty(), roll())) {
                 case Walk::Footwork::Do::Stop:
+                    if (h.strolling) {
+                        EndStroll(h, actor);
+                        break;
+                    }
                     state.arrived += h.way.empty() ? 1 : 0;
                     h.way.clear();
                     if (!fight) {
@@ -1386,6 +1661,14 @@ namespace AhShitRim::Homies
             }
         }
 
+        // Nobody comes any more: CJ is elsewhere, or Skyrim has the player. The next call has its rest still to wait out.
+        void StopHelp()
+        {
+            state.coming = 0;
+            state.foes = {};
+            state.call.Off();
+        }
+
         void Remake(RE::PlayerCharacter* a_player)
         {
             const auto feet = a_player->GetPosition();
@@ -1430,6 +1713,8 @@ namespace AhShitRim::Homies
         state.enabled = number("Crew", "Enabled", 1.0f) != 0.0f;
         state.spotHomies = std::clamp(static_cast<int>(number("Crew", "SpotHomies", static_cast<float>(Crew::kSpotHomies))), 0, 15);
         state.turfHomies = std::clamp(static_cast<int>(number("Crew", "TurfHomies", static_cast<float>(Turf::kTurfHomies))), 0, 15);
+        state.backupHomies = std::clamp(static_cast<int>(number("Crew", "BackupHomies", static_cast<float>(Backup::kMost))), 0, 7);
+        state.strolls = number("Crew", "Strolls", 1.0f) != 0.0f;
         state.health = (std::max)(10.0f, number("Crew", "Health", 150.0f));
         state.damageFactor = (std::max)(0.0f, number("Crew", "DamageFactor", Crew::kDamageFactor));
         const Crew::FireStyle fire;
@@ -1492,6 +1777,10 @@ namespace AhShitRim::Homies
         }
         if (settled) {
             Tend(a_player, viewHeading);
+            Help(a_player, viewHeading, a_onFoot, a_delta);
+            if (!state.remakePending) {
+                Bring(a_player);
+            }
         }
         Hush();
         for (const bool aimHeld : std::exchange(state.keys, {})) {
@@ -1506,7 +1795,7 @@ namespace AhShitRim::Homies
         }
 
         if (settled) {
-            Move(a_player, a_delta);
+            Move(a_player, a_pose && (a_pose->weaponFlags & Protocol::kWeaponAiming), a_delta);
         }
 
         // Each homie: dead, lost, his fight, his place, his 3D hidden, then San Andreas's input and his drawing.
@@ -1567,6 +1856,15 @@ namespace AhShitRim::Homies
                     TellPlace(a_player, h);  // not while he rides with CJ: Riders seats him
                 }
                 h.rode = rides;
+            }
+            if (h.backup && !h.follower && !actor->IsDead()) {
+                h.after += a_delta;
+                const bool seen = Wanted::InView(Wanted::CameraOf(Flat(cj), viewHeading), viewHeading, Flat(actor->GetPosition()));
+                if (distance > Backup::kGoneFrom || (h.after > Backup::kStayFor && !seen)) {
+                    Leave(h, "he came to help and goes home");
+                    it = state.homies.erase(it);
+                    continue;
+                }
             }
             if (actor->Is3DLoaded()) {
                 Cull(h, actor, a_delta);
@@ -1741,17 +2039,79 @@ namespace AhShitRim::Homies
             state.slots.Clear();
             state.leaving.clear();
             state.markers.clear();
+            state.called.clear();
+            StopHelp();
             Unbind(0);
             return;
         }
         LeaveAll(true, "Skyrim has the player back");
+        state.called.clear();
+        StopHelp();
         LinkService::Get().WriteCrewInput(Protocol::CrewInput{});
     }
 
     void OnReanchor()
     {
         LeaveAll(true, "the player moved");
+        StopHelp();
         state.reanchorWait = 1.0f;  // once the new cell is in
+    }
+
+    bool IsBackup(const RE::TESObjectREFR* a_ref)
+    {
+        return a_ref && std::any_of(state.homies.begin(), state.homies.end(), [&](const Homie& a_h) { return a_h.backup && a_h.id == a_ref->GetFormID(); });
+    }
+
+    bool On() { return state.enabled; }
+
+    int CrewCount() { return Followers() + static_cast<int>(state.called.size() + (state.remakePending ? state.remake.size() : 0)); }
+
+    void CallHere(RE::PlayerCharacter* a_player, int a_count)
+    {
+        if (!state.enabled || !a_player) {
+            return;
+        }
+        if (a_count <= 0) {
+            // The whole crew: whoever of it isn't here (left in another cell, too far off) comes again at CJ.
+            const auto* cell = a_player->GetParentCell();
+            for (auto it = state.homies.begin(); it != state.homies.end();) {
+                if (!it->follower || it->backup) {
+                    ++it;
+                    continue;
+                }
+                auto*      actor = Get(*it);
+                const auto* at = actor ? actor->GetParentCell() : nullptr;
+                const bool here = at && at->IsAttached() && actor->GetWorldspace() == a_player->GetWorldspace() && (!at->IsInteriorCell() || at == cell) &&
+                                  actor->GetPosition().GetDistance(a_player->GetPosition()) <= kCallNear * Crew::kMeter;
+                if (here || (actor && actor->IsDead())) {
+                    ++it;
+                    continue;
+                }
+                state.called.push_back({ it->model, it->weapon, ShareOf(*it, actor) });
+                Leave(*it, "called to CJ");
+                it = state.homies.erase(it);
+            }
+        }
+        const int room = Crew::kFollowerMax - CrewCount();
+        for (int i = 0; i < (a_count <= 0 ? room : (std::min)(room, a_count)); i++) {
+            state.called.push_back({ Crew::ModelFor(Roll()), Crew::WeaponFor(Titles(), Roll()), 1.0f });
+        }
+        SKSE::log::info("homies: the menu calls {} homie(s) to CJ", state.called.size());
+    }
+
+    void SendHome()
+    {
+        for (auto it = state.homies.begin(); it != state.homies.end();) {
+            if (it->follower && !it->backup) {
+                Dismiss(*it);
+                it = state.homies.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        state.called.clear();
+        state.remake.clear();
+        state.remakePending = false;
     }
 
     void SetImmortal(bool a_on)
@@ -1832,7 +2192,7 @@ namespace AhShitRim::Homies
         });
         for (auto& h : state.homies) {
             auto* actor = Get(h);
-            if (joined >= a_count || h.follower || !actor || actor->IsDead()) {
+            if (joined >= a_count || (h.follower && !h.backup) || !actor || actor->IsDead()) {
                 continue;
             }
             if (Followers() >= Crew::SizeFor(Titles())) {
@@ -1892,6 +2252,9 @@ namespace AhShitRim::Homies
             out.walking += h.feet.walking ? 1 : 0;
             out.atPost += actor->GetPosition().GetDistance(h.post) <= kPostWithin * Crew::kMeter ? 1 : 0;
         }
+        out.strolling = static_cast<int>(std::count_if(state.homies.begin(), state.homies.end(), [](const Homie& a_h) { return a_h.strolling; }));
+        out.strolls = state.strolled;
+        out.lastStroll = state.lastStroll;
         out.walks = static_cast<int>(state.walks);
         out.arrived = static_cast<int>(state.arrived);
         return out;
@@ -1917,10 +2280,42 @@ namespace AhShitRim::Homies
     {
         std::vector<RE::Actor*> out;
         for (const auto& h : state.homies) {
-            if (auto* actor = h.follower ? Get(h) : nullptr) {
+            if (auto* actor = h.follower && !h.backup ? Get(h) : nullptr) {
                 out.push_back(actor);
             }
         }
+        return out;
+    }
+
+    void DebugStrollNow()
+    {
+        for (auto& h : state.homies) {
+            h.strollIn = 0.0f;
+        }
+    }
+
+    void DebugBackupMost(int a_most)
+    {
+        state.backupHomies = std::clamp(a_most, 0, 7);
+        state.call = {};  // no rest left over from an earlier test's call
+        state.calls = 0;
+        StopHelp();
+    }
+
+    DebugBackup DebugBackupNow()
+    {
+        DebugBackup out;
+        for (const auto& h : state.homies) {
+            auto* actor = h.backup ? Get(h) : nullptr;
+            if (actor && !actor->IsDead()) {
+                (h.follower ? out.helping : out.after)++;
+            }
+        }
+        out.calls = state.calls;
+        out.out = state.call.Out();
+        out.people = state.foes.people;
+        out.animals = state.foes.animals;
+        out.ours = Turf::Ours(RE::PlayerCharacter::GetSingleton());
         return out;
     }
 
@@ -1962,20 +2357,7 @@ namespace AhShitRim::Homies
         state.fresh = (std::max)(state.fresh, 3.0f);  // as after a handover: the spots fill in view too
     }
 
-    void DebugDismissAll()
-    {
-        for (auto it = state.homies.begin(); it != state.homies.end();) {
-            if (it->follower) {
-                it->follower = false;
-                Leave(*it, "the test kit sends the crew off");
-                it = state.homies.erase(it);
-            } else {
-                ++it;
-            }
-        }
-        state.remake.clear();
-        state.remakePending = false;
-    }
+    void DebugDismissAll() { SendHome(); }
 
     DebugFoeInfo DebugFoe(RE::PlayerCharacter* a_player, RE::Actor* a_actor)
     {
@@ -2137,7 +2519,7 @@ namespace AhShitRim::Homies
         for (const auto& h : state.homies) {
             record.ids.push_back(h.id);
             auto* actor = Get(h);
-            if (h.follower && (!actor || !actor->IsDead())) {
+            if (h.follower && !h.backup && (!actor || !actor->IsDead())) {
                 record.followers.push_back({ h.model, h.weapon, ShareOf(h, actor) });
             }
         }
@@ -2192,6 +2574,9 @@ namespace AhShitRim::Homies
         state.slots.Clear();
         state.remake.clear();
         state.remakePending = false;
+        state.called.clear();
+        state.call = {};
+        StopHelp();
         state.immortal = false;  // the loaded game's own says (Load)
         state.purge.clear();
         state.lookForLeftovers = false;

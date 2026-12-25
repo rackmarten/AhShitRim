@@ -1093,6 +1093,18 @@ namespace AhShitRim::Turf
         return state.squares;
     }
 
+    bool Ours(const RE::Actor* a_actor)
+    {
+        const auto* world = a_actor ? a_actor->GetWorldspace() : nullptr;
+        if (!world || (world->GetFormID() != kTamriel && (!world->parentWorld || world->parentWorld->GetFormID() != kTamriel))) {
+            return false;
+        }
+        const auto       at = a_actor->GetPosition();
+        std::scoped_lock guard(state.squaresLock);
+        return std::any_of(state.squares.begin(), state.squares.end(),
+            [&](const Square& a_s) { return at.x >= a_s.left && at.x < a_s.right && at.y >= a_s.bottom && at.y < a_s.top; });
+    }
+
     int Attackers()
     {
         const bool recently = std::chrono::duration<float>(std::chrono::steady_clock::now() - state.goneAt).count() < kQuickAfterGone;

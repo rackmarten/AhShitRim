@@ -1,0 +1,52 @@
+// Homies standing about (docs/DESIGN.md, Grove Street crew, "Standing about"): at Silent Moons Camp, taken, its four homies make
+// San Andreas's gestures, one of them walks a few steps when a stroll is due and stands there, never two at once; the same at
+// the Whiterun stables, where the ground is only read for it. An attack on the camp cuts a stroll short.
+// scripts/skytest.ps1 run scenarios/crew-strolls.json (scenarios/README.md). It switches god mode on and off (tgm).
+{
+  "name": "crew-strolls",
+  "steps": [
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "no turf yet", "cmd": "asr.turf", "clear": true, "expect": "zones == 0" },
+    { "label": "nothing kills the player", "cmd": "console", "command": "tgm" },
+    { "label": "Silent Moons Camp taken", "cmd": "asr.turf", "location": "0x000192A9", "take": true, "expect": "place.held == true" },
+    { "label": "there", "cmd": "console", "command": "cow Tamriel 0 3" },
+    { "cmd": "wait", "seconds": 6 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "cmd": "console", "command": "player.setpos x 2904" },
+    { "cmd": "console", "command": "player.setpos y 15300" },
+    { "label": "noon", "cmd": "scene", "presets": "day clear" },
+    { "label": "the camp's own people out of it", "cmd": "console", "command": "killall" },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "CJ takes it", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "nobody follows from before", "cmd": "asr.crew", "dismiss": true, "thanes": 0, "expect": "following == 0" },
+    { "label": "its four homies are there", "cmd": "wait", "until": "homies == 4", "for": "asr.turf", "timeout": 20 },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "a stroll is due", "cmd": "asr.stroll" },
+    { "label": "one sets off, not the lot", "cmd": "wait", "until": "feet.strolling == 1", "for": "asr.turf", "timeout": 5 },
+    { "cmd": "wait", "seconds": 1 },
+    { "cmd": "asr.turf", "expect": ["feet.strolling <= 1", "feet.walks == 0"] },
+    { "label": "and stands there", "cmd": "wait", "until": "feet.strolling == 0", "for": "asr.turf", "timeout": 20 },
+    { "label": "all at rest where they are", "cmd": "asr.turf", "expect": ["feet.atPost == 4", "feet.strolls >= 1", "feet.lastStroll >= 2.4", "feet.lastStroll <= 16", "feet.apart >= 1.2"] },
+    { "label": "San Andreas has them make gestures", "cmd": "asr.salog", "lines": 400, "match": "crew: \\d+ gestures by those standing about", "expect": "lines.length >= 1" },
+    { "cmd": "asr.stroll" },
+    { "cmd": "wait", "until": "feet.strolling == 1", "for": "asr.turf", "timeout": 5 },
+    { "label": "an attack", "cmd": "asr.turf", "location": "0x000192A9", "attack": true, "expect": "attack.on == true" },
+    { "label": "the stroll is off at once", "cmd": "wait", "until": "feet.strolling == 0", "for": "asr.turf", "timeout": 1 },
+    { "label": "short of where he was going, they take up the fight", "cmd": "wait", "until": "feet.walks >= 3", "for": "asr.turf", "timeout": 12 },
+    { "cmd": "asr.turf", "expect": "feet.strolling == 0" },
+    { "cmd": "asr.turf", "clear": true, "expect": "zones == 0" },
+
+    { "label": "the Whiterun stables", "cmd": "asr.crew", "recruit": 0, "thanes": 1 },
+    { "cmd": "console", "command": "coc WhiterunExterior01" },
+    { "cmd": "wait", "seconds": 8 },
+    { "cmd": "asr.turf", "fresh": true },
+    { "label": "homies stand about there", "cmd": "wait", "until": "about >= 3", "for": "asr.backup", "timeout": 25 },
+    { "cmd": "wait", "seconds": 2 },
+    { "cmd": "asr.stroll" },
+    { "label": "one or two walk", "cmd": "wait", "until": "feet.strolling >= 1", "for": "asr.turf", "timeout": 8 },
+    { "cmd": "screenshot", "name": "crew-strolls-stables", "hud": true },
+    { "label": "and stand again", "cmd": "wait", "until": "feet.strolling == 0", "for": "asr.turf", "timeout": 25 },
+    { "label": "mortal again", "cmd": "console", "command": "tgm" },
+    { "label": "the game's own titles", "cmd": "asr.crew", "recruit": 0, "thanes": -1 }
+  ]
+}

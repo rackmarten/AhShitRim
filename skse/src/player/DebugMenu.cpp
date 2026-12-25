@@ -3,6 +3,7 @@
 #include "Ini.h"
 #include "gxt.h"
 #include "hud/SaHud.h"
+#include "player/Homies.h"
 #include "player/PlayerSync.h"
 #include "player/WardrobeSync.h"
 #include "tuning.h"
@@ -63,8 +64,24 @@ namespace AhShitRim::DebugMenu
             case Do::Strip:
                 Wardrobe::TakeOff(a_action.arg0);
                 break;
+            case Do::Call:
+                Homies::CallHere(RE::PlayerCharacter::GetSingleton(), a_action.arg0);
+                break;
+            case Do::SendHome:
+                Homies::SendHome();
+                break;
             default: break;
             }
+        }
+
+        // CJ now: his last pose, his clothes and his crew.
+        Context ContextNow()
+        {
+            auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
+            context.worn = Wardrobe::Worn();
+            context.crewOn = Homies::On();
+            context.crew = Homies::CrewCount();
+            return context;
         }
 
         void Draw(const Context& a_context)
@@ -127,6 +144,7 @@ namespace AhShitRim::DebugMenu
         state.menu.Add(std::make_unique<VehiclesSection>(std::move(vehicles)));
         state.menu.Add(std::make_unique<TuningSection>(&state.catalogue, &state.palette));
         state.menu.Add(std::make_unique<WardrobeSection>(&Wardrobe::Clothes()));
+        state.menu.Add(std::make_unique<HomiesSection>());
         state.ready = true;
     }
 
@@ -173,8 +191,7 @@ namespace AhShitRim::DebugMenu
         } else if ((state.poseAge += a_delta) > 0.5f) {
             state.haveContext = false;
         }
-        auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
-        context.worn = Wardrobe::Worn();
+        const auto context = ContextNow();
         const auto result = state.menu.Step(context, a_controls, a_delta);
         switch (result.event) {
         case Event::Close: Close(); return;
@@ -203,8 +220,7 @@ namespace AhShitRim::DebugMenu
         if (!state.open) {
             return view;
         }
-        auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
-        context.worn = Wardrobe::Worn();
+        const auto context = ContextNow();
         const auto page = state.menu.Current(context);
         view.title = page.title;
         for (std::size_t i = 0; i < page.rows.size(); i++) {
@@ -226,8 +242,7 @@ namespace AhShitRim::DebugMenu
         if (!state.open) {
             return false;
         }
-        auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
-        context.worn = Wardrobe::Worn();
+        const auto context = ContextNow();
         const auto page = state.menu.Current(context);
         if (a_name.empty()) {
             if (a_index >= page.rows.size()) {

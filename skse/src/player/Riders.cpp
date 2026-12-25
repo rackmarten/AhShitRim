@@ -2,6 +2,7 @@
 
 #include "Ini.h"
 #include "link/LinkService.h"
+#include "player/Homies.h"
 #include "passengers.h"
 #include "seat_pose.h"
 
@@ -102,7 +103,7 @@ namespace AhShitRim::Riders
                 auto  ptr = handle.get();
                 auto* actor = ptr.get();
                 if (!actor || actor == a_player || !actor->IsPlayerTeammate() || actor->IsDead() || !actor->Is3DLoaded() || actor->IsOnMount() ||
-                    actor->IsAMount() || actor->IsInKillMove()) {
+                    actor->IsAMount() || actor->IsInKillMove() || Homies::IsBackup(actor)) {
                     continue;
                 }
                 actors.push_back(actor);

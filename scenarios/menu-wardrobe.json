@@ -33,7 +33,7 @@
 
     { "label": "\\ opens the menu: all three sections are there, Wardrobe among them and not greyed on foot", "cmd": "asr.key", "keys": "dik:0x2B", "close": false },
     { "cmd": "wait", "seconds": 0.5 },
-    { "cmd": "asr.menu", "expect": ["open == true", "rows.length == 3", "rows.2 == \"  Wardrobe\""] },
+    { "cmd": "asr.menu", "expect": ["open == true", "rows.length == 4", "rows.2 == \"  Wardrobe\""] },
     { "cmd": "asr.menu", "goto": "Wardrobe", "expect": ["selected == 2", "why.length == 0"] },
     { "cmd": "asr.key", "keys": "E", "close": false },
     { "label": "its first page lists what CJ can change", "cmd": "asr.menu",

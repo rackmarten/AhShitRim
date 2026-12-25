@@ -478,3 +478,50 @@ TEST_CASE("a section can be added after the menu was built, as the wardrobe will
     CHECK(menu.Current(foot).title == "Hats");
     CHECK(Tap(menu, foot, kChoose).event == Event::Act);
 }
+
+TEST_CASE("the Homies page calls one, the whole crew, or sends them home")
+{
+    Menu menu;
+    menu.Add(std::make_unique<HomiesSection>());
+    menu.Open();
+    Context foot;
+    foot.crewOn = true;
+    menu.Step(foot, Controls{}, 0.016f);
+    CHECK(Tap(menu, foot, kChoose).event == Event::Opened);
+    auto page = menu.Current(foot);
+    REQUIRE(page.rows.size() == 3);
+    CHECK(page.rows[0].value == "0/7");
+    CHECK(page.rows[0].available);
+    CHECK_FALSE(page.rows[2].available);  // nobody to send home
+    auto result = Tap(menu, foot, kChoose);
+    CHECK(result.event == Event::Act);
+    CHECK(result.action.what == Do::Call);
+    CHECK(result.action.arg0 == 1);
+
+    foot.crew = 7;
+    page = menu.Current(foot);
+    CHECK_FALSE(page.rows[0].available);
+    CHECK(page.rows[1].available);  // a full crew can still be brought here
+    CHECK(page.rows[2].available);
+    CHECK(Tap(menu, foot, kChoose).event == Event::Refused);
+    menu.Select(1);
+    result = Tap(menu, foot, kChoose);
+    CHECK(result.action.what == Do::Call);
+    CHECK(result.action.arg0 == 0);
+    menu.Select(2);
+    CHECK(Tap(menu, foot, kChoose).action.what == Do::SendHome);
+}
+
+TEST_CASE("no Homies page in a vehicle or with the crew off")
+{
+    HomiesSection section;
+    Context       context;
+    std::string   why;
+    CHECK_FALSE(section.Available(context, why));
+    CHECK(why == "The crew is off in AhShitRim.ini.");
+    context.crewOn = true;
+    CHECK(section.Available(context, why));
+    context.inVehicle = true;
+    CHECK_FALSE(section.Available(context, why));
+    CHECK(why == "Get out of the vehicle first.");
+}

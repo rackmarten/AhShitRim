@@ -321,3 +321,40 @@ TEST_CASE("A homie moves between bursts, stops when there or when someone is on 
     }
     CHECK(walked == doctest::Approx(Footwork::kWalkMost).epsilon(0.05));  // held back by something
 }
+
+TEST_CASE("a stroll is short, stays round where he was put and clear of the others")
+{
+    std::vector<Triangle> mesh;
+    AddField(mesh, { 0, 0, 0 }, 14, 3.0f);
+    const Vec3        home{ 20 * kMeter, 20 * kMeter, 0 };
+    const auto        ground = Reach(mesh, home, kReach);
+    const Vec3        other{ 23 * kMeter, 20 * kMeter, 0 };
+    Vec3              self = home;
+    std::vector<Vec3> been;
+    for (std::uint32_t seed = 1; seed < 200; seed++) {
+        const auto to = PickStroll(ground, home, self, { other }, seed * 2654435761u);
+        REQUIRE(to);
+        CHECK(Flat(*to, home) <= kStrollFar + 1.0f);
+        CHECK(Flat(*to, self) >= kStrollLeast - 1.0f);
+        CHECK(Flat(*to, other) >= kStrollApart - 1.0f);
+        self = *to;
+        been.push_back(*to);
+    }
+    CHECK(std::any_of(been.begin(), been.end(), [&](const Vec3& a_at) { return Flat(a_at, been.front()) > 5 * kMeter; }));
+}
+
+TEST_CASE("no stroll up a ledge or with no ground, and only one in four at once")
+{
+    std::vector<Triangle> mesh;
+    AddField(mesh, { 0, 0, 3 * kMeter }, 7, 3.0f);
+    const auto ground = Reach(mesh, { 10 * kMeter, 10 * kMeter, 3 * kMeter }, kReach);
+    REQUIRE_FALSE(ground.empty());
+    CHECK_FALSE(PickStroll(ground, { 10 * kMeter, 10 * kMeter, 0 }, { 10 * kMeter, 10 * kMeter, 0 }, {}, 5));
+    CHECK_FALSE(PickStroll({}, { 0, 0, 0 }, { 0, 0, 0 }, {}, 5));
+    CHECK(Strollers(0) == 0);
+    CHECK(Strollers(1) == 1);
+    CHECK(Strollers(4) == 1);
+    CHECK(Strollers(7) == 2);
+    CHECK(StrollWait(0.0f) == kStrollWaitLeast);
+    CHECK(StrollWait(1.0f) == kStrollWaitMost);
+}

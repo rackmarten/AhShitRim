@@ -1545,6 +1545,8 @@ namespace AhShitRim::Police
 
     bool IsBusted() { return state.sequence.Running() && state.frame.active; }
 
+    bool OfThePursuit(RE::Actor* a_actor) { return Pursues(a_actor); }
+
     bool IsArrested() { return state.sequence.Running() && state.frame.busted; }
 
     void OnRelease()
