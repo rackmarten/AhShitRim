@@ -932,6 +932,8 @@ namespace AhShitRim::SaHud
         }
     }
 
+    bool HelpShowing() { return state.help.Showing(); }
+
     std::string DebugHelp() { return state.help.Showing() ? state.help.Text() : std::string(); }
 
     void PlayHudSound(HudSounds::Sound a_sound)
