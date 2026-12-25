@@ -59,6 +59,9 @@ namespace AhShitRim::Homies
     // on or off. Nothing until the first read after a load (ForgetThanes).
     std::optional<std::uint16_t> Thanes();
     void                         ForgetThanes();
+    // GROVE4LIFE: whether the homies (the crew and the ones standing about) can't die. Kept in the co-save record.
+    void SetImmortal(bool a_on);
+    bool Immortal();
 
     // How much of the damage CJ's shot would do a homie's does ([Crew] DamageFactor), on top of the difficulty's.
     float DamageFactor();
