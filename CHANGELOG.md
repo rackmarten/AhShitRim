@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The link carries the wardrobe's requests (put on item n of the clothes list, take a slot off) in the tuning request's bytes (`docs/PROTOCOL.md`).
 - For developers: `asr.outfit` (what CJ wears over his start, as Skyrim keeps it) in test sessions, and `scenarios/menu-wardrobe.json`: the Wardrobe row on foot and in a car, hair, torso and shoes changed with shots of CJ from the front and the back, the outfit kept through F10 and back and through a save and a load. Game-free tests for the clothes list, the outfit, its co-save record and the menu's section.
 - For developers: `asr.menu` (what the menu shows, and `goto` a row) and `asr.tuning` (what San Andreas says CJ's car wears) and `asr.tune` (the requests the menu makes) in test sessions, and `scenarios/menu-tuning.json`: the menu on foot and in a Sultan, on the keyboard and on the pad, the Sultan's tuning from every side, and the tuning kept while it is parked. Game-free tests for the menu's navigation and greying, the parts' catalogue and the request encoding.
+- A test kit check for it (`scenarios/shout-lines.json`): Unrelenting Force let out twice, once with one word and once with three, and CJ says the same line both times. The new `asr.salog` reads San Andreas's own log from a scenario.
 
 ### Changed
 
@@ -43,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Messages in San Andreas's help box take turns, so none is lost. Skyrim autosaves when you wait or fast travel, and its "Autosaving..." used to wipe out whatever else had just come up, such as the warning that Grove Street's turf is under attack.
 - The radar shows only the targets of the quests you've marked active in the journal, as Skyrim's compass does, not every running quest's.
 - The Grove Street homies stayed behind when CJ fast travelled on the map (reported on Discord) or was moved far by the game: they were left where they stood and nobody came along. The game moves the player first and the old cells, and the homies in them, are gone before AhShitRim hears of it, so it had no follower to take along. It now remembers each follower's health while he is about, and makes them again behind CJ in the new place, as for a load door. A second move before they were made again no longer loses them either.
+- Each of Skyrim's shouts now has its own line for CJ, the same one every time: Unrelenting Force, Whirlwind Sprint, Fire Breath, Frost Breath, Become Ethereal, Dragonrend, Clear Skies, Throw Voice and the rest of the 27 in Skyrim, Dawnguard and Dragonborn each get one San Andreas line picked to fit them, however many words you charge. Before, CJ yelled a random one of his angry lines for any shout. A shout from a mod keeps the random line. Swap any of them in the voice picker.
 
 ## [0.2.3] - 2026-12-22
 
