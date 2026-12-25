@@ -150,7 +150,7 @@ TEST_CASE("each press of a spawn key asks for its vehicle once")
 {
     CHECK(SpawnModelFromScanCode(kDikRightBracket) == 495);
     CHECK(SpawnModelFromScanCode(kDikLeftBracket) == 477);
-    CHECK(SpawnModelFromScanCode(kDikBackslash) == 468);
+    CHECK(SpawnModelFromScanCode(kDikBackslash) == 0);  // v41: the \\ menu's key, its Sanchez is a row of the menu
     CHECK(SpawnModelFromScanCode(kDikW) == 0);
     CHECK(ActionFromScanCode(kDikRightBracket) == Action::None);
 
@@ -162,11 +162,14 @@ TEST_CASE("each press of a spawn key asks for its vehicle once")
     CHECK(s.spawnModel == kModelSandking);
     CHECK(s.spawnCount == 1);
     b.SetKey(kDikRightBracket, false);
-    b.SetKey(kDikBackslash, true);
+    b.SetKey(kDikLeftBracket, true);
     s = b.Build(3, true, false);  // still in the input while a menu has it afterwards
-    CHECK(s.spawnModel == kModelSanchez);
+    CHECK(s.spawnModel == kModelZr350);
     CHECK(s.spawnCount == 2);
 
+    b.SetKey(kDikLeftBracket, false);
+    b.SetKey(kDikBackslash, true);  // the menu key spawns nothing itself
+    CHECK(b.Build(3, true, true).spawnCount == 2);
     b.SetKey(kDikBackslash, false);
     b.SetKey(kDikLeftBracket, true, false);  // typed into the console
     CHECK(b.Build(4, true, true).spawnCount == 2);
@@ -189,10 +192,31 @@ TEST_CASE("each press of a spawn key asks for its vehicle once")
     CHECK(s.spawnFlags == Protocol::kSpawnAirborne);
     CHECK(b.Build(8, true, false).spawnFlags == Protocol::kSpawnAirborne);  // a menu doesn't take it back
     // A spawn key after it asks for its vehicle on the ground.
-    b.SetKey(kDikBackslash, true);
+    b.SetKey(kDikLeftBracket, false);
+    b.SetKey(kDikRightBracket, true);
     s = b.Build(9, true, true);
     CHECK(s.spawnCount == 5);
     CHECK(s.spawnFlags == 0);
+}
+
+TEST_CASE("v41: a tuning request counts once and keeps its arguments through a menu")
+{
+    Builder b;
+    auto    s = b.Build(1, true, true);
+    CHECK(s.tuneCount == 0);
+    CHECK(s.tuneKind == 0);
+    b.RequestTune(Protocol::kTunePartOn, 1028 & 0xFF, 1028 >> 8);
+    s = b.Build(2, true, false);  // still in the input while the menu has it
+    CHECK(s.tuneCount == 1);
+    CHECK(s.tuneKind == Protocol::kTunePartOn);
+    CHECK((s.tuneArg[0] | (s.tuneArg[1] << 8)) == 1028);
+    b.RequestTune(Protocol::kTuneColour, 37, 1);
+    s = b.Build(3, true, true);
+    CHECK(s.tuneCount == 2);
+    CHECK(s.tuneKind == Protocol::kTuneColour);
+    CHECK(s.tuneArg[0] == 37);
+    CHECK(s.tuneArg[1] == 1);
+    CHECK(s.spawnCount == 0);  // no spawn came of it
 }
 
 TEST_CASE("in a vehicle the keys take San Andreas's vehicle layout")

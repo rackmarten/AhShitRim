@@ -75,6 +75,8 @@ add_executable(protocol_tests
     tests/cpp/test_mercy.cpp
     tests/cpp/test_revive.cpp
     tests/cpp/test_shop.cpp
+    tests/cpp/test_tuning.cpp
+    tests/cpp/test_debug_menu.cpp
     tests/cpp/test_menus.cpp
     tests/cpp/test_loot.cpp
     tests/cpp/test_rewards.cpp

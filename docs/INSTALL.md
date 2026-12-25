@@ -110,7 +110,8 @@ Load a save (or start a new game) and press **F10**: the player is now CJ, on Sk
 | Left Shift / Space / C / Left Alt | Sprint / jump / crouch / walk | Space: handbrake |
 | F or Enter | Get into the nearest vehicle | Get out |
 | H | | Horn |
-| ] / [ / `\` | Spawn a Sandking / a ZR-350 / a Sanchez | |
+| ] / [ | Spawn a Sandking / a ZR-350 | |
+| `\` | The menu: spawn a vehicle by name, or tune the car CJ drives | Tuning |
 | Mouse wheel | Next or previous weapon | Next or previous radio station |
 | Right / left mouse button | Aim / fire the weapon in CJ's hands | |
 | `=` | Give CJ the next set of San Andreas's weapons (a test key, for now) | |

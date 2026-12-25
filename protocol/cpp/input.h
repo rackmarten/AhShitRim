@@ -13,8 +13,8 @@
 // (v16); Skyrim counts those itself.
 // In a vehicle the up and down arrows lean a bike forward and back (and pitch an aircraft) instead, Q and E
 // look left and right (an aircraft's rudder), and the numpad's 4, 6, 8 and 2 (8 and 2 also on Page Up and
-// Page Down) are San Andreas's turret keys: the Hydra's nozzles (v19). ], [ and \ spawn a Sandking, a ZR-350
-// and a Sanchez; ' spawns the dev pick, which ; steps through (Skyrim's side, VehicleKinds::DevPicker).
+// Page Down) are San Andreas's turret keys: the Hydra's nozzles (v19). ] and [ spawn a Sandking and a ZR-350 (v41: \ opens
+// the menu, Skyrim's side); ' spawns the dev pick, which ; steps through (Skyrim's side, VehicleKinds::DevPicker).
 // The mouse: the left button fires and the right one aims on foot, and in a vehicle they fire its first and
 // second weapons (v19); the wheel switches weapons on foot and tunes the radio in a vehicle. Everything else
 // stays with Skyrim (see docs/PROTOCOL.md#input).
@@ -126,15 +126,14 @@ namespace AhShitRim::Input
     // San Andreas vehicle model ids the spawn keys ask for.
     inline constexpr std::uint16_t kModelSandking = 495;  // the test car
     inline constexpr std::uint16_t kModelZr350 = 477;     // the fun car
-    inline constexpr std::uint16_t kModelSanchez = 468;   // the dirt bike
 
-    // DirectInput scan code -> the vehicle model its key spawns, 0 for any other key.
+    // DirectInput scan code -> the vehicle model its key spawns, 0 for any other key. (v41: \ used to spawn a Sanchez; it opens the
+    // menu now, which lists the Sanchez among the bikes.)
     constexpr std::uint16_t SpawnModelFromScanCode(std::uint32_t a_dik)
     {
         switch (a_dik) {
         case kDikRightBracket: return kModelSandking;
         case kDikLeftBracket: return kModelZr350;
-        case kDikBackslash: return kModelSanchez;
         default: return 0;
         }
     }
@@ -313,6 +312,16 @@ namespace AhShitRim::Input
             }
         }
 
+        // A tuning request (v41, the \ menu's) for CJ's vehicle: Protocol::kTune* and its two argument bytes. A request made
+        // in the same frame as another replaces it, as the spawn's do, so the menu makes one a frame.
+        void RequestTune(std::uint8_t a_kind, std::uint8_t a_arg0, std::uint8_t a_arg1 = 0)
+        {
+            _tuneKind = a_kind;
+            _tuneArg[0] = a_arg0;
+            _tuneArg[1] = a_arg1;
+            _tuneCount++;
+        }
+
         // The model ' spawns (v19): the dev pick, a vehicle or the gear (VehicleKinds); 0 spawns nothing.
         void          SetDevModel(std::uint16_t a_model) { _devModel = a_model; }
         std::uint16_t DevModel() const { return _devModel; }
@@ -427,6 +436,10 @@ namespace AhShitRim::Input
             s.spawnModel = _spawnModel;
             s.spawnCount = _spawnCount;
             s.spawnFlags = _spawnFlags;
+            s.tuneCount = _tuneCount;
+            s.tuneKind = _tuneKind;
+            s.tuneArg[0] = _tuneArg[0];
+            s.tuneArg[1] = _tuneArg[1];
             s.radioNext = _radioNext;
             s.radioPrev = _radioPrev;
             s.insultCount = _insultCount;
@@ -508,6 +521,9 @@ namespace AhShitRim::Input
         std::uint16_t _spawnModel = 0;
         std::uint16_t _spawnCount = 0;
         std::uint8_t  _spawnFlags = 0;
+        std::uint8_t  _tuneCount = 0;
+        std::uint8_t  _tuneKind = 0;
+        std::uint8_t  _tuneArg[2]{};
         std::uint16_t _devModel = 0;
         std::uint16_t _radioNext = 0;
         std::uint16_t _radioPrev = 0;

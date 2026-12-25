@@ -325,7 +325,7 @@ TEST_CASE("the v31 slot and ring layout")
     CHECK(offsetof(InputState, cueCount) == 112);  // v22: in the slot's padding, the slot stays 144 bytes
     CHECK(offsetof(InputState, cue) == 114);
     CHECK(sizeof(InputSlot) == 144);
-    CHECK(sizeof(PlayerState) == 248);
+    CHECK(sizeof(PlayerState) == 280);  // v41: the vehicle's tuning after aimRadius, out of the slot's padding
     CHECK(offsetof(PlayerState, skills) == 224);
     CHECK(offsetof(PlayerState, aimRadius) == 246);
     CHECK(sizeof(WeaponEntry) == 8);
@@ -408,7 +408,7 @@ TEST_CASE("protocol v38: the knife stealth kill, and every layout change since v
 
 TEST_CASE("protocol v40: the pad's analog driving in the input")
 {
-    CHECK(kProtocolVersion == 40);
+    CHECK(kProtocolVersion >= 40);
     CHECK(offsetof(InputState, world) == 126);
     CHECK(offsetof(InputState, throttle) == 128);
     CHECK(offsetof(InputState, brake) == 129);
@@ -434,7 +434,7 @@ TEST_CASE("protocol v39: the Grove Street crew's slots after the rings, and the 
 
 TEST_CASE("protocol v40 holds the crew's v39 layout and the pad's: neither moved the other's offsets")
 {
-    CHECK(kProtocolVersion == 40);
+    CHECK(kProtocolVersion >= 40);
     CHECK(sizeof(InputState) == 136);
     CHECK(offsetof(InputState, throttle) == 128);
     CHECK(sizeof(InputSlot) == 144);
@@ -445,4 +445,22 @@ TEST_CASE("protocol v40 holds the crew's v39 layout and the pad's: neither moved
     CHECK(offsetof(ShotEvent, target) == 44);
     CHECK(offsetof(ShotEvent, shooter) == 48);
     CHECK(sizeof(ShotEvent) == 64);
+}
+
+TEST_CASE("protocol v41: the \\ menu's tuning requests and the vehicle's tuning in the pose, inside the old slots")
+{
+    CHECK(kProtocolVersion == 41);
+    CHECK(sizeof(InputState) == 136);  // the request is in the input's last five bytes
+    CHECK(offsetof(InputState, tuneCount) == 131);
+    CHECK(offsetof(InputState, tuneKind) == 132);
+    CHECK(offsetof(InputState, tuneArg) == 133);
+    CHECK(sizeof(InputSlot) == 144);
+    CHECK(sizeof(PlayerState) == 280);
+    CHECK(offsetof(PlayerState, vehicleUpgrades) == 248);
+    CHECK(offsetof(PlayerState, paintJob) == 278);
+    CHECK(offsetof(PlayerState, paintJobs) == 279);
+    CHECK(sizeof(PlayerSlot) == 304);  // the player slot didn't grow: its padding gave 32 bytes
+    CHECK(kOffsetAudioSlot == kOffsetPlayerSlot + sizeof(PlayerSlot));
+    CHECK(kOffsetAudioSlot == 576);
+    CHECK(kMappingSize == 8509952);
 }
