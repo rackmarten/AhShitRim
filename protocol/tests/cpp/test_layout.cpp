@@ -92,6 +92,14 @@ TEST_CASE("protocol v30: HUD sounds")
     CHECK(static_cast<std::uint16_t>(MessageType::FrontendSound) == 11);
 }
 
+TEST_CASE("protocol v44: the CLEO switch")
+{
+    CHECK(kProtocolVersion == 44);
+    CHECK(kInputCleoScripts == 0x200);
+    CHECK((kInputCleoScripts & (kInputOwnsPlayer | kInputPaused | kInputFace | kInputScripted | kInputSeated | kInputWasted | kInputWastedCamera | kInputBusted | kInputHostileNear)) == 0);
+    CHECK(sizeof(InputSlot) == 144);
+}
+
 TEST_CASE("protocol v29: CJ talking on his own")
 {
     CHECK(offsetof(InputState, stealthKillCount) == 116);
@@ -483,7 +491,7 @@ TEST_CASE("protocol v42: the \\ menu's wardrobe requests ride the tuning request
 
 TEST_CASE("protocol v43: the passengers' pose after the crew, nothing before it moved")
 {
-    CHECK(kProtocolVersion == 43);
+    CHECK(kProtocolVersion >= 43);
     CHECK(kOffsetCrewSlots == 8408576);
     CHECK(kOffsetRiderPose == kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot));
     CHECK(kOffsetRiderPose == 8509952);
