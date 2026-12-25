@@ -423,7 +423,7 @@ TEST_CASE("protocol v39: the Grove Street crew's slots after the rings, and the 
     CHECK(kCrewMax == 24);
     CHECK(kOffsetCrewInput == kOffsetRingToSkyrim + sizeof(RingHeader) + kRingToSkyrimCapacity);  // nothing before it moved
     CHECK(kOffsetCrewSlots == 8408576);
-    CHECK(kMappingSize == 8509952);
+    CHECK(kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot) == 8509952);  // v43's rider pose starts there
     CHECK(sizeof(CrewMember) == 48);
     CHECK(sizeof(CrewSlot) == 4224);
     CHECK(offsetof(ShotEvent, shooter) == 48);  // out of v38's reserved bytes, after target
@@ -441,7 +441,7 @@ TEST_CASE("protocol v40 holds the crew's v39 layout and the pad's: neither moved
     CHECK(kOffsetProxySlot + sizeof(ProxySlot) == kOffsetRingToSanAndreas);
     CHECK(kOffsetCrewInput == 8407360);
     CHECK(kOffsetCrewSlots == 8408576);
-    CHECK(kMappingSize == 8509952);
+    CHECK(kOffsetRiderPose == 8509952);  // v43 added it after the crew, so this is where v40 ended
     CHECK(offsetof(ShotEvent, target) == 44);
     CHECK(offsetof(ShotEvent, shooter) == 48);
     CHECK(sizeof(ShotEvent) == 64);
@@ -462,21 +462,38 @@ TEST_CASE("protocol v41: the \\ menu's tuning requests and the vehicle's tuning 
     CHECK(sizeof(PlayerSlot) == 304);  // the player slot didn't grow: its padding gave 32 bytes
     CHECK(kOffsetAudioSlot == kOffsetPlayerSlot + sizeof(PlayerSlot));
     CHECK(kOffsetAudioSlot == 576);
-    CHECK(kMappingSize == 8509952);
+    CHECK(kOffsetRiderPose == 8509952);  // where v41 ended
 }
 
 TEST_CASE("protocol v42: the \\ menu's wardrobe requests ride the tuning request's bytes, no layout change")
 {
-    CHECK(kProtocolVersion == 42);
+    CHECK(kProtocolVersion >= 42);
     CHECK(sizeof(InputState) == 136);
     CHECK(offsetof(InputState, tuneCount) == 131);
     CHECK(offsetof(InputState, tuneKind) == 132);
     CHECK(offsetof(InputState, tuneArg) == 133);
     CHECK(sizeof(InputSlot) == 144);
     CHECK(sizeof(PlayerState) == 280);
-    CHECK(kMappingSize == 8509952);
+    CHECK(kOffsetRiderPose == 8509952);  // where v42 ended
     // the kinds follow the tuning's and never share a number with them
     CHECK(kWearItem == 5);
     CHECK(kWearOff == 6);
     CHECK(kWearItem > kTunePartOff);
+}
+
+TEST_CASE("protocol v43: the passengers' pose after the crew, nothing before it moved")
+{
+    CHECK(kProtocolVersion == 43);
+    CHECK(kOffsetCrewSlots == 8408576);
+    CHECK(kOffsetRiderPose == kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot));
+    CHECK(kOffsetRiderPose == 8509952);
+    CHECK(kMappingSize == 8510976);
+    CHECK(kRiderJointMax == 24);
+    CHECK(sizeof(RiderJoint) == 40);
+    CHECK(offsetof(RiderJoint, joint) == 28);
+    CHECK(offsetof(RiderPose, joints) == 32);
+    CHECK(sizeof(RiderPose) == 992);
+    CHECK(sizeof(RiderPoseSlot) == 1024);
+    CHECK((kRiderPoseValid | kRiderPoseBike) == 0x3);
+    CHECK(sizeof(InputState) == 136);  // v40's input untouched
 }
