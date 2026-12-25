@@ -4,6 +4,7 @@
 #include "gxt.h"
 #include "hud/SaHud.h"
 #include "player/PlayerSync.h"
+#include "player/WardrobeSync.h"
 #include "tuning.h"
 
 #include <filesystem>
@@ -55,6 +56,12 @@ namespace AhShitRim::DebugMenu
             }
             case Do::Tune:
                 PlayerSync::RequestTune(a_action.tuneKind, a_action.arg0, a_action.arg1);
+                break;
+            case Do::Wear:
+                Wardrobe::Wear(a_action.item);
+                break;
+            case Do::Strip:
+                Wardrobe::TakeOff(a_action.arg0);
                 break;
             default: break;
             }
@@ -109,13 +116,17 @@ namespace AhShitRim::DebugMenu
             return found == texts.end() ? std::string() : found->second;
         });
         state.palette = Tuning::ParsePalette(View(carcols));
+        Wardrobe::OnDataLoaded(sa, [&](std::string_view a_key) -> std::string {
+            const auto found = texts.find(Gxt::KeyHash(a_key));
+            return found == texts.end() ? std::string() : found->second;
+        });
         auto vehicles = BuildVehicleList(names);
         SKSE::log::info("menu: {} vehicles by name, {} car models with parts, {} colours", vehicles.size(), state.catalogue.ModelCount(), state.palette.size());
 
         state.menu = Menu{};
         state.menu.Add(std::make_unique<VehiclesSection>(std::move(vehicles)));
         state.menu.Add(std::make_unique<TuningSection>(&state.catalogue, &state.palette));
-        state.menu.Add(std::make_unique<Placeholder>("Wardrobe", "The wardrobe isn't in this version yet."));
+        state.menu.Add(std::make_unique<WardrobeSection>(&Wardrobe::Clothes()));
         state.ready = true;
     }
 
@@ -162,7 +173,8 @@ namespace AhShitRim::DebugMenu
         } else if ((state.poseAge += a_delta) > 0.5f) {
             state.haveContext = false;
         }
-        const auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
+        auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
+        context.worn = Wardrobe::Worn();
         const auto result = state.menu.Step(context, a_controls, a_delta);
         switch (result.event) {
         case Event::Close: Close(); return;
@@ -188,7 +200,8 @@ namespace AhShitRim::DebugMenu
         if (!state.open) {
             return view;
         }
-        const auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
+        auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
+        context.worn = Wardrobe::Worn();
         const auto page = state.menu.Current(context);
         view.title = page.title;
         for (std::size_t i = 0; i < page.rows.size(); i++) {
@@ -210,7 +223,9 @@ namespace AhShitRim::DebugMenu
         if (!state.open) {
             return false;
         }
-        const auto page = state.menu.Current(ContextOf(state.haveContext ? &state.pose : nullptr));
+        auto context = ContextOf(state.haveContext ? &state.pose : nullptr);
+        context.worn = Wardrobe::Worn();
+        const auto page = state.menu.Current(context);
         if (a_name.empty()) {
             if (a_index >= page.rows.size()) {
                 return false;

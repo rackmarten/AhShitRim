@@ -649,6 +649,11 @@ namespace AhShitRim::CjBody
         return state.havePelvis;
     }
 
+    void Rebuild()
+    {
+        state.geometry = nullptr;  // Update sees a geometry it hasn't built
+    }
+
     void Install()
     {
         g_updateAnim = safetyhook::create_inline(reinterpret_cast<void*>(kUpdateAnim), reinterpret_cast<void*>(&UpdateAnimHook));

@@ -18,7 +18,7 @@
 namespace AhShitRim::Protocol
 {
     inline constexpr std::uint32_t kMagic = 0x4D525341;  // "ASRM" in memory
-    inline constexpr std::uint32_t kProtocolVersion = 41;
+    inline constexpr std::uint32_t kProtocolVersion = 42;
 
     // Shared memory section, per Windows session. Whichever game starts first creates it.
     inline constexpr const wchar_t* kMappingName = L"Local\\AhShitRim.Link";
@@ -201,7 +201,7 @@ namespace AhShitRim::Protocol
         std::uint8_t  throttle;          // v40: the pad's RT in a vehicle, 0..255 (San Andreas's analog Cross); 0 = the buttons say
         std::uint8_t  brake;             // v40: its LT, 0..255 (the analog Square); 0 = the buttons say
         std::int8_t   lean;              // v40: the left stick's up and down in a vehicle, -127..127, up (lean forward, nose down) positive; 0 = the buttons say
-        std::uint8_t  tuneCount;         // v41: counts tuning requests (the \ menu's); a new value has San Andreas do tuneKind to CJ's vehicle
+        std::uint8_t  tuneCount;         // v41: counts tuning requests (the \ menu's); a new value has San Andreas do tuneKind to CJ's vehicle (v42: or, a kWear* kind, to CJ's clothes)
         std::uint8_t  tuneKind;          // v41: kTune*
         std::uint8_t  tuneArg[2];        // v41: its arguments (protocol/cpp/tuning.h packs them): a colour or part, as bytes, little end first
         std::uint8_t  reserved4;
@@ -212,6 +212,8 @@ namespace AhShitRim::Protocol
     inline constexpr std::uint8_t kTunePartOn = 3;    // the upgrade part (a San Andreas model id, 1000 to 1193) tuneArg as a 16-bit number goes on, replacing what sits in its place
     inline constexpr std::uint8_t kTunePartOff = 4;   // that part comes off
     inline constexpr std::uint8_t kTunePaintJobNone = 0xFF;
+    inline constexpr std::uint8_t kWearItem = 5;  // InputState.tuneKind (v42, the \ menu's wardrobe): CJ puts on the clothing item whose index (tuneArg as a 16-bit number) is in San Andreas's shopping.dat Clothes and Haircuts sections, read in file order (protocol/cpp/wardrobe.h)
+    inline constexpr std::uint8_t kWearOff = 6;   // v42: CJ takes off what he wears in the clothes slot tuneArg[0] (San Andreas's eClothesTexturePart: 13 chains, 14 watches, 15 glasses, 16 hats)
     inline constexpr std::uint8_t kPaintJobsHydraulics = 0x80;  // PlayerState.paintJobs: the vehicle's handling takes hydraulics (not bHydraulicNone)
     inline constexpr std::uint8_t kPaintJobsCount = 0x7F;       // and the rest of the byte is the paint job count
 
