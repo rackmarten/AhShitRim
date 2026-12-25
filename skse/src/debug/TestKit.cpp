@@ -2585,7 +2585,8 @@ namespace AhShitRim::TestKit
                     }
                     return JsonObject{ { "driving", true }, { "model", pose->vehicleModel }, { "colour1", pose->vehicleColours[0] }, { "colour2", pose->vehicleColours[1] },
                         { "upgrades", std::move(upgrades) }, { "paintJob", pose->paintJob == Protocol::kTunePaintJobNone ? -1 : static_cast<int>(pose->paintJob) },
-                        { "paintJobs", pose->paintJobs } };
+                        { "paintJobs", pose->paintJobs & Protocol::kPaintJobsCount },
+                        { "hydraulics", (pose->paintJobs & Protocol::kPaintJobsHydraulics) != 0 } };
                 });
 
             SkseTestKit::AddCommand("asr.menu", "[goto=<row>] [index=<n>]",

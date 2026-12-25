@@ -185,7 +185,7 @@ Keys map to actions with GTA's keyboard layout (`input.h`): W/S/A/D or the arrow
 | 246 | `aimRadius` | u16 (v13): the free-aim crosshair's size in thousandths, San Andreas's `CPlayerPed::GetWeaponRadiusOnScreen` (200 held steady, growing while he fires, by the weapon's accuracy and range); Skyrim draws `siteM16`'s four quarters that size |
 | 248 | `vehicleUpgrades[15]` | u16 each (v41): the upgrade parts on CJ's vehicle, `CVehicle::m_anUpgrades` (San Andreas model ids, 1000 to 1193), 0 for an empty place; all zero on foot. The menu shows what is on from it, and `Tuning::Fill` writes it |
 | 278 | `paintJob` | u8 (v41): the vehicle's paint job from 0, `kTunePaintJobNone` 0xFF for none |
-| 279 | `paintJobs` | u8 (v41): how many paint jobs its model has (`CVehicleModelInfo::GetNumRemaps`) |
+| 279 | `paintJobs` | u8 (v41): how many paint jobs its model has (`CVehicleModelInfo::GetNumRemaps`) in the low 7 bits (`kPaintJobsCount`); 0x80, `kPaintJobsHydraulics`: its handling takes hydraulics |
 
 Skyrim adds `offset` to the player's position at the handover.
 
