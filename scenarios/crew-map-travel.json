@@ -1,0 +1,63 @@
+// The Grove Street crew on a real map fast travel (crew-fast-travel.json moves the player with coc and cow): Skyrim's own
+// map, a marker, "Yes", with homies about. First from a turf place full of homies: Embershard Mine taken, two of its homies
+// recruited, the rest standing at its marker, and on to Whiterun. Then from Whiterun's gate, where homies stand once the
+// player is a Thane, on to Riverwood. After each the loading screen has ended, CJ is there and both followers are within
+// 21 m of him 10 s later. A load that never ends fails the step after it. scripts/skytest.ps1 run scenarios/crew-map-travel.json
+// (scenarios/README.md), in a fresh session: the crew stays CJ's after it.
+{
+  "name": "crew-map-travel",
+  "steps": [
+    { "label": "nothing kills the player", "cmd": "console", "command": "tgm" },
+    { "label": "to Embershard Mine's map marker", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 10 },
+    { "cmd": "console", "command": "player.moveto 000B6CDF" },
+    { "cmd": "wait", "seconds": 10 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "label": "its bandits outside dead: no fast travel with enemies near", "cmd": "console", "command": "killall" },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "noon", "cmd": "scene", "presets": "day clear" },
+    { "label": "every marker on the map, fast travel to them", "cmd": "console", "command": "tmm 1" },
+    { "label": "CJ takes the player", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "Embershard's zone", "cmd": "asr.turf", "clear": true, "location": "0x000B712C" },
+    { "cmd": "asr.turf", "location": "0x000B712C", "take": true, "expect": "zones == 1" },
+    { "label": "the turf spot fills (in view too)", "cmd": "asr.turf", "fresh": true },
+    { "cmd": "wait", "seconds": 6 },
+    { "label": "the place's homies stand there", "cmd": "asr.turf", "expect": "homies >= 4" },
+    { "label": "two of them join", "cmd": "asr.crew", "recruit": 2, "thanes": 2, "expect": ["following == 2", "followers.length == 2"] },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "before the travel", "cmd": "screenshot", "name": "map-travel-1-before", "camera": "orbit player yaw=180 distance=600 pitch=15" },
+
+    { "label": "the map", "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "zoomed out", "cmd": "pad", "buttons": "lt", "value": 1, "seconds": 3 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "the cursor on Whiterun", "cmd": "asr.map", "what": "cursor", "name": "Whiterun" },
+    { "cmd": "wait", "seconds": 0.5 },
+    { "cmd": "pad", "buttons": "a", "seconds": 0.1 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "fast travel to Whiterun?", "cmd": "asr.answer", "button": "Yes", "expect": "box contains Whiterun" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "at Whiterun, the loading screen over", "cmd": "asr.hud", "expect": "location contains Whiterun" },
+    { "cmd": "wait", "seconds": 10 },
+    { "label": "both followers are behind CJ again", "cmd": "asr.crew", "recruit": 0, "thanes": 2,
+      "expect": ["following == 2", "followers.length == 2", "followers.0.distance < 1500", "followers.1.distance < 1500"] },
+    { "label": "after the first travel", "cmd": "screenshot", "name": "map-travel-1-after", "camera": "orbit player yaw=180 distance=600 pitch=15" },
+
+    { "label": "the map again, from beside the gate's homies", "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "zoomed out", "cmd": "pad", "buttons": "lt", "value": 1, "seconds": 3 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "the cursor on Riverwood", "cmd": "asr.map", "what": "cursor", "name": "Riverwood" },
+    { "cmd": "wait", "seconds": 0.5 },
+    { "cmd": "pad", "buttons": "a", "seconds": 0.1 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "fast travel to Riverwood?", "cmd": "asr.answer", "button": "Yes", "expect": "box contains Riverwood" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "at Riverwood, the loading screen over", "cmd": "asr.hud", "expect": "location contains Riverwood" },
+    { "cmd": "wait", "seconds": 10 },
+    { "label": "both followers are behind CJ again", "cmd": "asr.crew", "recruit": 0, "thanes": 2,
+      "expect": ["following == 2", "followers.length == 2", "followers.0.distance < 1500", "followers.1.distance < 1500"] },
+    { "label": "after the second travel", "cmd": "screenshot", "name": "map-travel-2-after", "camera": "orbit player yaw=180 distance=600 pitch=15" }
+  ]
+}
