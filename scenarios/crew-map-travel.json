@@ -2,7 +2,9 @@
 // map, a marker, "Yes", with homies about. First from a turf place full of homies: Embershard Mine taken, two of its homies
 // recruited, the rest standing at its marker, and on to Whiterun. Then from Whiterun's gate, where homies stand once the
 // player is a Thane, on to Riverwood. After each the loading screen has ended, CJ is there and both followers are within
-// 21 m of him 10 s later. A load that never ends fails the step after it. scripts/skytest.ps1 run scenarios/crew-map-travel.json
+// 21 m of him 10 s later. A load that never ends fails the step after it. The clock has to run: with the timescale at 0
+// (as `scene day` leaves it) Skyrim's fast travel from Whiterun never ends, its catch-up of the people there (actor
+// update 37347, over 39110) going round for good. scripts/skytest.ps1 run scenarios/crew-map-travel.json
 // (scenarios/README.md), in a fresh session: the crew stays CJ's after it.
 {
   "name": "crew-map-travel",
@@ -15,7 +17,7 @@
     { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
     { "label": "its bandits outside dead: no fast travel with enemies near", "cmd": "console", "command": "killall" },
     { "cmd": "wait", "seconds": 3 },
-    { "label": "noon", "cmd": "scene", "presets": "day clear" },
+    { "label": "noon, the clock running (a scene's day stops it)", "cmd": "time", "hour": 12, "timescale": 20 },
     { "label": "every marker on the map, fast travel to them", "cmd": "console", "command": "tmm 1" },
     { "label": "CJ takes the player", "cmd": "asr.cj", "expect": "cj == true" },
     { "cmd": "wait", "seconds": 3 },

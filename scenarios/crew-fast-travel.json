@@ -7,8 +7,7 @@
 // 10 s after the new place is in, on Skyrim's follower package. The bug (the players' report: the crew stayed behind on
 // fast travel) was that the followers' actors are unloaded with their cells before the plugin hears the player moved,
 // so there was nobody to remember: they went (logged "goes (the player moved)") and none came back.
-// Skyrim's own fast travel (Papyrus's Game.FastTravel) isn't used: with homies about it locks up a test session's load
-// for good, with or without followers (not with any other actor; not understood yet).
+// Skyrim's own fast travel is crew-map-travel.json's: it can't be used here, as `scene day` stops the clock.
 // Then GROVE4LIFE: with it on, four level 1 bandits placed 4 m in front fight the crew (CJ only watching, BAGUVIX) and
 // nobody of the crew dies (still two following), and a blow far bigger than any bandit's (1000 and 5000 taken off the
 // followers' health, `asr.damage`, as Skyrim's damage) leaves both alive too; typed again, the same blow kills a homie within 3 s.

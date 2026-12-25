@@ -86,8 +86,8 @@
     // front of him, talks.
     { "label": "Bjorlam up from his seat (moveto takes him out of furniture, where asr.place's SetPosition leaves him)", "cmd": "console", "ref": "00013698", "command": "moveto player" },
     { "label": "his getting up done", "cmd": "wait", "seconds": 3 },
-    { "label": "Bjorlam stays where he's put (he walks back to his routine otherwise)", "cmd": "console", "ref": "00013698", "command": "setrestrained 1" },
     { "label": "Bjorlam right in front of CJ (moveto leaves him beside, out of CJ's aim)", "cmd": "asr.place", "count": 1, "ref": "00013698", "distance": 110, "angle": -15, "expect": "placed.length == 1" },
+    { "label": "Bjorlam stays where he's put (he walks back to his routine otherwise; only now, as a restrained one can't be placed)", "cmd": "console", "ref": "00013698", "command": "setrestrained 1" },
     { "cmd": "wait", "seconds": 1 },
     { "label": "the help box naming LB (\"LB: Talk Bjorlam\", read from the shot)", "cmd": "screenshot", "name": "lb-help", "hud": true },
     { "label": "LB tapped (Skyrim's activation of him logs in the press's own frame, before a wait for the line could start)", "cmd": "pad", "buttons": "lb", "seconds": 0.15 },
