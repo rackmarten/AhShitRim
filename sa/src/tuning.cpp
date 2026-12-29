@@ -13,6 +13,8 @@
 #include <common.h>
 
 #include <algorithm>
+#include <cstring>
+#include <deque>
 #include <format>
 
 namespace AhShitRim::Tuning
@@ -26,6 +28,8 @@ namespace AhShitRim::Tuning
 
         CVehicle* pending = nullptr;  // a vehicle whose colour or paint job changed, its model not yet built again
         int       idle = 0;
+
+        std::deque<Protocol::VehicleCommand> commands;  // v45: what Skyrim asked of the garage
 
         CVehicleModelInfo* InfoOf(const CVehicle* a_vehicle)
         {
@@ -164,6 +168,67 @@ namespace AhShitRim::Tuning
         }
         pending = nullptr;
         Vehicles::Rebuild(vehicle);
+    }
+
+    void Queue(const std::uint8_t* a_data, std::uint32_t a_size)
+    {
+        if (a_size != sizeof(Protocol::VehicleCommand)) {
+            Log(std::format("garage: a command of {} bytes (expected {}), ignored", a_size, sizeof(Protocol::VehicleCommand)));
+            return;
+        }
+        Protocol::VehicleCommand command{};
+        std::memcpy(&command, a_data, sizeof(command));
+        commands.push_back(command);
+    }
+
+    namespace
+    {
+        // Everything a stored vehicle wears, onto one of its model. Parts and paint jobs are a car's only, as in the menu.
+        void Dress(CVehicle* a_vehicle, const Protocol::VehicleCommand& a_command)
+        {
+            auto* info = InfoOf(a_vehicle);
+            if (!info) {
+                return;
+            }
+            a_vehicle->m_nPrimaryColor = a_command.colours[0];
+            a_vehicle->m_nSecondaryColor = a_command.colours[1];
+            a_vehicle->m_nTertiaryColor = a_command.colours[2];
+            a_vehicle->m_nQuaternaryColor = a_command.colours[3];
+            if (info->m_nVehicleType == VEHICLE_AUTOMOBILE) {
+                for (const auto part : a_command.upgrades) {
+                    if (part >= kFirstPart && part <= kLastPart) {
+                        PartOn(a_vehicle, info, part);
+                    }
+                }
+                if (a_command.paintJob != Protocol::kTunePaintJobNone && a_command.paintJob < info->GetNumRemaps()) {
+                    a_vehicle->SetRemap(a_command.paintJob);
+                }
+            }
+            Vehicles::Rebuild(a_vehicle);
+            pending = a_vehicle;  // and once more when the paint job's texture is in
+            idle = 0;
+        }
+    }
+
+    void UpdateGarage(CPlayerPed* a_ped, bool a_owned)
+    {
+        if (!a_owned) {
+            commands.clear();
+            return;
+        }
+        while (!commands.empty()) {
+            const auto command = commands.front();
+            commands.pop_front();
+            const bool dress = (command.flags & Protocol::kVehicleDress) != 0;
+            CVehicle*  vehicle = dress ? Vehicles::Driven(a_ped) : Vehicles::Spawn(a_ped, command.model, (command.flags & Protocol::kVehicleAirborne) != 0);
+            if (!vehicle || vehicle->m_nModelIndex != command.model) {
+                Log(std::format("garage: no model {} {}", command.model, dress ? "under CJ to dress" : "made"));
+                continue;
+            }
+            Dress(vehicle, command);
+            Log(std::format("garage: model {} {}, colours {}/{}, paint job {}", command.model, dress ? "dressed as the save had it" : "brought out",
+                command.colours[0], command.colours[1], command.paintJob));
+        }
     }
 
     void Update()

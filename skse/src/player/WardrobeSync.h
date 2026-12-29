@@ -33,9 +33,15 @@ namespace AhShitRim::Wardrobe
     void Wear(std::uint16_t a_index);
     void TakeOff(std::uint8_t a_part);
 
+    // Who CJ looks like (v45, the \ menu's Characters): an index into Characters::kList, kNobody for himself. Sent as the outfit
+    // is, and in the co-save as a record of its own ("ASLK").
+    int  Character();
+    void Become(int a_character);
+
     // Every frame San Andreas has the player: queues the whole outfit again for a new handover, and sends the queued requests
     // once San Andreas has posed CJ for this handover (a_posed, a_poseFrame: its frame counter), a few of its frames apart.
-    void Update(bool a_owned, std::uint32_t a_handover, bool a_posed, std::uint32_t a_poseFrame);
+    // a_refused: the pose's characterRefused. When that's who CJ should look like he is himself again, and this says so once.
+    void Update(bool a_owned, std::uint32_t a_handover, bool a_posed, std::uint32_t a_poseFrame, std::uint16_t a_refused);
 
     // The test kit: what CJ wears over his start, as the texture names ("part texture").
     std::vector<std::string> DebugOutfit();
@@ -43,5 +49,6 @@ namespace AhShitRim::Wardrobe
     // The co-save (SaveState).
     void Save(SKSE::SerializationInterface* a_intfc);
     void Load(std::uint32_t a_version, const std::uint8_t* a_data, std::size_t a_size);
+    void LoadCharacter(std::uint32_t a_version, const std::uint8_t* a_data, std::size_t a_size);
     void Revert();
 }

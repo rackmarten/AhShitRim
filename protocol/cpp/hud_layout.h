@@ -356,6 +356,18 @@ namespace AhShitRim::HudLayout
     inline constexpr TextStyle kMenuTitle{ HudFont::Style::Menu, 0.6f, 1.0f, true, 1, HudFont::Align::Left, kMenuX + 10.0f, kMenuY + 5.0f, Edge::Start,
         Edge::Start, false, 0.0f, kLightGray };
 
+    // The title's style, its letters narrower when a_title is too long for the window ("Story characters [12/35]").
+    inline TextStyle MenuTitle(const HudFont::Values& a_values, const Screen& a_screen, std::string_view a_title)
+    {
+        TextStyle   style = kMenuTitle;
+        const float room = (kMenuNameWidth + kMenuPriceWidth) * a_screen.unitX;
+        const float width = HudFont::Width(a_values, ParamsOf(a_screen, style), a_title);
+        if (width > room) {
+            style.scaleX *= room / width;
+        }
+        return style;
+    }
+
     // Row a_row's name (a_price false) or price.
     inline TextStyle MenuRow(std::size_t a_row, bool a_price)
     {

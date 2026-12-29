@@ -587,6 +587,7 @@ namespace AhShitRim::Vitals
 
     const char* DebugTempleCell() { return state.temple ? state.temple->cell : ""; }
     bool        DebugUnbound() { return UnboundRunning(1.0f); }
+    bool        DebugBurning(RE::PlayerCharacter* a_player) { return a_player && BurningInSkyrim(a_player); }
 
     bool IsDown() { return state.sequence.Running() && state.frame.down; }
 

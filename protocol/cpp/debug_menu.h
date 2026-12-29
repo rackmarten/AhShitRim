@@ -1,5 +1,5 @@
 // The \ menu (docs/DESIGN.md, "The \ menu"), the game-free half: San Andreas's standard menu (Ammu-Nation's look) with one
-// row for each section: Vehicles, Tuning, Wardrobe and Homies. A section is a plug-in:
+// row for each section: Vehicles, Tuning, Garage, Weapons, Wardrobe, Characters and Homies. A section is a plug-in:
 // it says whether it can work now (a row that can't stays in the list in dark grey and says why), and builds its pages from
 // what CJ and his vehicle are now. The menu keeps where the player is (a stack of rows) and turns CJ's actions into what to
 // do: spawn a vehicle, tune the one he drives, call the crew. Pages are built again every frame, so the pose San Andreas sends is always
@@ -22,10 +22,13 @@
 #include <vector>
 
 #include "../ahshitrim_protocol.h"
+#include "characters.h"
 #include "crew.h"
+#include "garage.h"
 #include "tuning.h"
 #include "vehicle_kinds.h"
 #include "wardrobe.h"
+#include "weapons.h"
 
 namespace AhShitRim::DebugMenu
 {
@@ -48,6 +51,15 @@ namespace AhShitRim::DebugMenu
         std::array<std::uint32_t, Wardrobe::kPartCount> worn{};  // v42: the texture key CJ wears in each clothes part (Wardrobe::Outfit::Worn), 0 for none; the caller fills it
         bool               crewOn = false;  // the Grove Street crew is on; the caller fills these two
         int                crew = 0;        // how many follow CJ or are on their way to
+        // v45, the caller's too: the vehicle CJ drives as the garage would keep it, the garage (null: none), the rounds of each
+        // weapon he carries by San Andreas's weapon type, and who he looks like (Characters::kNobody: himself).
+        Garage::Car           driven;
+        const Garage::Places* garage = nullptr;
+        std::uint64_t         carried = 0;  // a bit per weapon type
+        std::array<std::uint32_t, Weapons::kLastCarried + 1> rounds{};
+        int                   character = Characters::kNobody;
+
+        bool Carries(std::uint8_t a_type) const { return a_type <= Weapons::kLastCarried && (carried >> a_type & 1) != 0; }
 
         bool Wears(std::uint16_t a_part) const
         {
@@ -61,6 +73,7 @@ namespace AhShitRim::DebugMenu
         Context context;
         if (a_pose && (a_pose->flags & Protocol::kPlayerInVehicle) && a_pose->vehicleModel) {
             context.inVehicle = true;
+            context.driven = Garage::CarOf(*a_pose);
             context.model = a_pose->vehicleModel;
             context.kind = VehicleKinds::KindOf(a_pose->vehicleModel);
             context.colours[0] = a_pose->vehicleColours[0];
@@ -84,6 +97,11 @@ namespace AhShitRim::DebugMenu
         Strip,  // arg0: the clothes part to take everything off
         Call,   // arg0: how many more homies come to CJ, 0 for the whole crew
         SendHome,  // the crew goes
+        Give,     // arg0: the weapon type CJ gets, with the menu's rounds
+        Store,    // arg0: the garage's place the vehicle he drives goes into
+        Fetch,    // arg0: the place whose vehicle comes out
+        Discard,  // arg0: the place emptied
+        Become,   // item: an index into Characters::kList, Protocol::kSkinCj for himself
     };
 
     struct Action
@@ -121,6 +139,20 @@ namespace AhShitRim::DebugMenu
         {
             Action action;
             action.what = Do::SendHome;
+            return action;
+        }
+        static Action Of(Do a_what, std::uint8_t a_arg)
+        {
+            Action action;
+            action.what = a_what;
+            action.arg0 = a_arg;
+            return action;
+        }
+        static Action Become(int a_character)
+        {
+            Action action;
+            action.what = Do::Become;
+            action.item = a_character < 0 ? Protocol::kSkinCj : static_cast<std::uint16_t>(a_character);
             return action;
         }
         static Action Spawn(std::uint16_t a_model, bool a_airborne)
@@ -494,6 +526,10 @@ namespace AhShitRim::DebugMenu
                 a_why = "Get out of the vehicle first.";
                 return false;
             }
+            if (a_context.character != Characters::kNobody) {
+                a_why = "Change back to CJ first, in Characters.";
+                return false;
+            }
             if (!_catalogue || _catalogue->Size() == 0) {
                 a_why = "San Andreas's clothes aren't loaded.";
                 return false;
@@ -551,6 +587,298 @@ namespace AhShitRim::DebugMenu
 
     private:
         const Wardrobe::Catalogue* _catalogue;
+    };
+
+    // ---- Weapons ----
+
+    enum class WeaponGroup : std::uint8_t
+    {
+        Melee,
+        Pistols,
+        Shotguns,
+        Smgs,
+        Rifles,
+        Heavy,
+        Thrown,
+        Gear,
+        Count,
+    };
+
+    constexpr const char* NameOf(WeaponGroup a_group)
+    {
+        switch (a_group) {
+        case WeaponGroup::Melee: return "Melee";
+        case WeaponGroup::Pistols: return "Pistols";
+        case WeaponGroup::Shotguns: return "Shotguns";
+        case WeaponGroup::Smgs: return "Submachine guns";
+        case WeaponGroup::Rifles: return "Rifles";
+        case WeaponGroup::Heavy: return "Heavy weapons";
+        case WeaponGroup::Thrown: return "Thrown";
+        default: return "Gear";
+        }
+    }
+
+    struct WeaponEntry
+    {
+        std::uint8_t  type;    // San Andreas's weapon type
+        const char*   name;
+        std::uint32_t rounds;  // what choosing it gives, on top of what he has
+        WeaponGroup   group;
+    };
+
+    // Every weapon San Andreas can put in CJ's hands. The detonator comes with the satchel charges.
+    inline constexpr WeaponEntry kWeapons[] = {
+        { Weapons::BrassKnuckle, "Brass knuckles", 1, WeaponGroup::Melee },
+        { Weapons::BaseballBat, "Baseball bat", 1, WeaponGroup::Melee },
+        { Weapons::Cane, "Cane", 1, WeaponGroup::Melee },
+        { Weapons::Chainsaw, "Chainsaw", 1, WeaponGroup::Melee },
+        { Weapons::Flowers, "Flowers", 1, WeaponGroup::Melee },
+        { Weapons::GolfClub, "Golf club", 1, WeaponGroup::Melee },
+        { Weapons::Katana, "Katana", 1, WeaponGroup::Melee },
+        { Weapons::Knife, "Knife", 1, WeaponGroup::Melee },
+        { Weapons::Nightstick, "Nightstick", 1, WeaponGroup::Melee },
+        { Weapons::PoolCue, "Pool cue", 1, WeaponGroup::Melee },
+        { Weapons::Shovel, "Shovel", 1, WeaponGroup::Melee },
+        { Weapons::Dildo1, "Purple dildo", 1, WeaponGroup::Melee },
+        { Weapons::Dildo2, "Dildo", 1, WeaponGroup::Melee },
+        { Weapons::Vibe1, "Vibrator", 1, WeaponGroup::Melee },
+        { Weapons::Vibe2, "Silver vibrator", 1, WeaponGroup::Melee },
+        { Weapons::Pistol, "9mm pistol", 200, WeaponGroup::Pistols },
+        { Weapons::PistolSilenced, "Silenced 9mm", 200, WeaponGroup::Pistols },
+        { Weapons::DesertEagle, "Desert Eagle", 200, WeaponGroup::Pistols },
+        { Weapons::Shotgun, "Shotgun", 100, WeaponGroup::Shotguns },
+        { Weapons::Sawnoff, "Sawn-off shotgun", 100, WeaponGroup::Shotguns },
+        { Weapons::Spas12, "Combat shotgun", 100, WeaponGroup::Shotguns },
+        { Weapons::MicroUzi, "Micro SMG", 500, WeaponGroup::Smgs },
+        { Weapons::Mp5, "SMG", 500, WeaponGroup::Smgs },
+        { Weapons::Tec9, "Tec-9", 500, WeaponGroup::Smgs },
+        { Weapons::Ak47, "AK-47", 500, WeaponGroup::Rifles },
+        { Weapons::M4, "M4", 500, WeaponGroup::Rifles },
+        { Weapons::CountryRifle, "Country rifle", 100, WeaponGroup::Rifles },
+        { Weapons::SniperRifle, "Sniper rifle", 100, WeaponGroup::Rifles },
+        { Weapons::RocketLauncher, "Rocket launcher", 20, WeaponGroup::Heavy },
+        { Weapons::RocketLauncherHs, "Heat-seeking launcher", 20, WeaponGroup::Heavy },
+        { Weapons::Flamethrower, "Flamethrower", 500, WeaponGroup::Heavy },
+        { Weapons::Minigun, "Minigun", 500, WeaponGroup::Heavy },
+        { Weapons::Grenade, "Grenades", 10, WeaponGroup::Thrown },
+        { Weapons::TearGas, "Tear gas", 10, WeaponGroup::Thrown },
+        { Weapons::Molotov, "Molotov cocktails", 10, WeaponGroup::Thrown },
+        { Weapons::SatchelCharge, "Satchel charges", 10, WeaponGroup::Thrown },
+        { Weapons::Spraycan, "Spray can", 500, WeaponGroup::Gear },
+        { Weapons::Extinguisher, "Fire extinguisher", 500, WeaponGroup::Gear },
+        { Weapons::Camera, "Camera", 36, WeaponGroup::Gear },
+        { Weapons::NightVision, "Night vision goggles", 1, WeaponGroup::Gear },
+        { Weapons::Infrared, "Thermal goggles", 1, WeaponGroup::Gear },
+        { Weapons::Parachute, "Parachute", 1, WeaponGroup::Gear },
+    };
+
+    constexpr const WeaponEntry* WeaponOf(std::uint8_t a_type)
+    {
+        for (const auto& weapon : kWeapons) {
+            if (weapon.type == a_type) {
+                return &weapon;
+            }
+        }
+        return nullptr;
+    }
+
+    // Weapons, then a kind, then the weapon: choosing one puts it in CJ's hands (choosing it again gives more rounds). San
+    // Andreas has one place for each kind it knows, so a new one takes the other's.
+    class WeaponsSection final : public Section
+    {
+    public:
+        std::string Name() const override { return "Weapons"; }
+        bool        Available(const Context&, std::string&) const override { return true; }
+
+        Page Build(const Context& a_context, const std::vector<int>& a_path) const override
+        {
+            Page page;
+            if (a_path.empty()) {
+                page.title = "Weapons";
+                for (int g = 0; g < static_cast<int>(WeaponGroup::Count); g++) {
+                    Row row;
+                    row.name = NameOf(static_cast<WeaponGroup>(g));
+                    row.value = std::to_string(std::count_if(std::begin(kWeapons), std::end(kWeapons), [&](const WeaponEntry& w) { return static_cast<int>(w.group) == g; }));
+                    row.child = g;
+                    page.rows.push_back(std::move(row));
+                }
+                return page;
+            }
+            const auto group = static_cast<WeaponGroup>(a_path.front());
+            page.title = NameOf(group);
+            for (const auto& weapon : kWeapons) {
+                if (weapon.group == group) {
+                    Row row;
+                    row.name = weapon.name;
+                    row.on = a_context.Carries(weapon.type);
+                    row.value = !row.on ? "" : Weapons::CountsAmmo(weapon.type) ? std::to_string(a_context.rounds[weapon.type]) : "On";
+                    row.action = Action::Of(Do::Give, weapon.type);
+                    page.rows.push_back(std::move(row));
+                }
+            }
+            return page;
+        }
+    };
+
+    // ---- Garage ----
+
+    // Ten places. At the wheel, choosing an empty one stores the vehicle CJ drives; a taken one opens its page: bring it here
+    // (on foot), store the one he drives over it (at the wheel), or empty the place.
+    class GarageSection final : public Section
+    {
+    public:
+        // a_vehicles: the names (BuildVehicleList).
+        explicit GarageSection(const std::vector<VehicleEntry>& a_vehicles)
+        {
+            for (const auto& vehicle : a_vehicles) {
+                _names[vehicle.model] = vehicle.name;
+            }
+        }
+
+        std::string Name() const override { return "Garage"; }
+
+        bool Available(const Context& a_context, std::string& a_why) const override
+        {
+            if (!a_context.garage) {
+                a_why = "The garage isn't there.";
+                return false;
+            }
+            return true;
+        }
+
+        Page Build(const Context& a_context, const std::vector<int>& a_path) const override
+        {
+            Page page;
+            if (!a_context.garage) {
+                return page;
+            }
+            const auto& garage = *a_context.garage;
+            const bool  keeps = Garage::Keeps(a_context.driven.model);
+            if (a_path.empty()) {
+                page.title = "Garage";
+                for (std::size_t i = 0; i < Garage::kPlaces; i++) {
+                    const auto& car = garage.At(i);
+                    Row         row;
+                    row.name = std::to_string(i + 1) + ": " + (car.model ? NameOfModel(car.model) : std::string("Empty"));
+                    if (car.model) {
+                        row.child = static_cast<int>(i);
+                        row.swatch = car.colours[0];
+                    } else {
+                        row.available = keeps;
+                        row.why = "Drive a vehicle to store it here.";
+                        row.value = keeps ? "Store" : "";
+                        row.action = Action::Of(Do::Store, static_cast<std::uint8_t>(i));
+                    }
+                    page.rows.push_back(std::move(row));
+                }
+                return page;
+            }
+            const auto  place = static_cast<std::size_t>(a_path.front());
+            const auto& car = garage.At(place);
+            const auto  at = static_cast<std::uint8_t>(place);
+            page.title = car.model ? NameOfModel(car.model) : "Empty";
+            Row fetch;
+            fetch.name = "Bring it here";
+            fetch.available = car.model && !a_context.inVehicle;
+            fetch.why = car.model ? "Get out of the vehicle first." : "This place is empty.";
+            fetch.action = Action::Of(Do::Fetch, at);
+            page.rows.push_back(std::move(fetch));
+            // There on foot too, grey: the row below must never move up under the highlight as CJ comes off a bike.
+            Row store;
+            store.name = keeps ? "Store your " + NameOfModel(a_context.driven.model) : std::string("Store a vehicle here");
+            store.available = keeps;
+            store.why = "Drive a vehicle to store it here.";
+            store.on = keeps && car == a_context.driven;
+            store.value = store.on ? "Stored" : "";
+            store.action = Action::Of(Do::Store, at);
+            page.rows.push_back(std::move(store));
+            Row clear;
+            clear.name = "Empty this place";
+            clear.available = car.model != 0;
+            clear.why = "This place is empty.";
+            clear.action = Action::Of(Do::Discard, at);
+            page.rows.push_back(std::move(clear));
+            return page;
+        }
+
+        std::string NameOfModel(std::uint16_t a_model) const
+        {
+            const auto found = _names.find(a_model);
+            return found != _names.end() ? found->second : "Vehicle " + std::to_string(a_model);
+        }
+
+    private:
+        std::unordered_map<std::uint16_t, std::string> _names;
+    };
+
+    // ---- Characters ----
+
+    // Who CJ looks like: himself, or one of San Andreas's people by category. On foot only, as the wardrobe.
+    class CharactersSection final : public Section
+    {
+    public:
+        // a_present: which of Characters::kList the install has.
+        explicit CharactersSection(std::vector<bool> a_present) : _present(std::move(a_present)) {}
+
+        std::string Name() const override { return "Characters"; }
+
+        bool Available(const Context& a_context, std::string& a_why) const override
+        {
+            if (a_context.inVehicle) {
+                a_why = "Get out of the vehicle first.";
+                return false;
+            }
+            if (std::find(_present.begin(), _present.end(), true) == _present.end()) {
+                a_why = "San Andreas's characters aren't loaded.";
+                return false;
+            }
+            return true;
+        }
+
+        Page Build(const Context& a_context, const std::vector<int>& a_path) const override
+        {
+            using Characters::Category;
+            Page page;
+            if (a_path.empty()) {
+                page.title = "Characters";
+                Row cj;
+                cj.name = "CJ";
+                cj.on = a_context.character == Characters::kNobody;
+                cj.value = cj.on ? "On" : "";
+                cj.action = Action::Become(Characters::kNobody);
+                page.rows.push_back(std::move(cj));
+                for (int c = 0; c < static_cast<int>(Category::Count); c++) {
+                    const auto count = std::count_if(_present.begin(), _present.end(), [&, i = 0](bool a_has) mutable {
+                        const auto* one = Characters::At(i++);
+                        return a_has && one && static_cast<int>(one->category) == c;
+                    });
+                    if (count > 0) {
+                        Row row;
+                        row.name = Characters::NameOf(static_cast<Category>(c));
+                        row.value = std::to_string(count);
+                        row.child = c;
+                        page.rows.push_back(std::move(row));
+                    }
+                }
+                return page;
+            }
+            page.title = Characters::NameOf(static_cast<Category>(a_path.front()));
+            for (std::size_t i = 0; i < _present.size() && i < Characters::kCount; i++) {
+                if (_present[i] && static_cast<int>(Characters::kList[i].category) == a_path.front()) {
+                    const int index = static_cast<int>(i);
+                    Row       row;
+                    row.name = Characters::LabelOf(index);
+                    row.on = a_context.character == index;
+                    row.value = row.on ? "On" : "";
+                    row.action = Action::Become(index);
+                    page.rows.push_back(std::move(row));
+                }
+            }
+            return page;
+        }
+
+    private:
+        std::vector<bool> _present;
     };
 
     // ---- The menu ----

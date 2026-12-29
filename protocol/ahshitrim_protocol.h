@@ -18,7 +18,7 @@
 namespace AhShitRim::Protocol
 {
     inline constexpr std::uint32_t kMagic = 0x4D525341;  // "ASRM" in memory
-    inline constexpr std::uint32_t kProtocolVersion = 44;
+    inline constexpr std::uint32_t kProtocolVersion = 45;
 
     // Shared memory section, per Windows session. Whichever game starts first creates it.
     inline constexpr const wchar_t* kMappingName = L"Local\\AhShitRim.Link";
@@ -41,6 +41,8 @@ namespace AhShitRim::Protocol
 
     // The upgrade places on a San Andreas vehicle (CVehicle::m_anUpgrades, v41): the parts CJ's vehicle wears in the pose.
     inline constexpr std::uint32_t kUpgradeMax = 15;
+    inline constexpr std::uint16_t kUpgradeFirst = 1000;  // the upgrade parts' model ids (veh_mods.ide)
+    inline constexpr std::uint16_t kUpgradeLast = 1193;
 
     // Weapon models San Andreas has in CJ's hands at once (v12): one per hand, a twin pistol draws the
     // same model in both.
@@ -219,6 +221,8 @@ namespace AhShitRim::Protocol
     inline constexpr std::uint8_t kTunePaintJobNone = 0xFF;
     inline constexpr std::uint8_t kWearItem = 5;  // InputState.tuneKind (v42, the \ menu's wardrobe): CJ puts on the clothing item whose index (tuneArg as a 16-bit number) is in San Andreas's shopping.dat Clothes and Haircuts sections, read in file order (protocol/cpp/wardrobe.h)
     inline constexpr std::uint8_t kWearOff = 6;   // v42: CJ takes off what he wears in the clothes slot tuneArg[0] (San Andreas's eClothesTexturePart: 13 chains, 14 watches, 15 glasses, 16 hats)
+    inline constexpr std::uint8_t kWearSkin = 7;  // v45 (the \ menu's characters): CJ looks like character tuneArg (a 16-bit index into protocol/cpp/characters.h's list), kSkinCj for himself
+    inline constexpr std::uint16_t kSkinCj = 0xFFFF;
     inline constexpr std::uint8_t kPaintJobsHydraulics = 0x80;  // PlayerState.paintJobs: the vehicle's handling takes hydraulics (not bHydraulicNone)
     inline constexpr std::uint8_t kPaintJobsCount = 0x7F;       // and the rest of the byte is the paint job count
 
@@ -290,7 +294,8 @@ namespace AhShitRim::Protocol
         float         vehicleOffset[3];   // v11: the vehicle relative to CJ's feet, Skyrim units
         float         vehicleHeading;     // v11: its heading, Skyrim radians
         float         damage;             // v11: damage San Andreas has worked out for CJ since it started, in its health points (100 = a full health bar); only counted while Skyrim has the player
-        std::uint32_t reserved1;
+        std::uint16_t character;         // v45 (reserved before): who CJ looks like, an index into protocol/cpp/characters.h's list, kSkinCj for himself
+        std::uint16_t characterRefused;  // v45 (reserved before): the last one asked for that couldn't be put on him (kWearSkin), kSkinCj for none
         std::uint8_t  weaponType;   // v12: the weapon in CJ's hands (San Andreas's eWeaponType), 0 = fists
         std::uint8_t  weaponSlot;   // v12: its slot, an index into loadout
         std::uint16_t weaponFlags;  // v12: kWeapon*
@@ -600,6 +605,7 @@ namespace AhShitRim::Protocol
         PickupEvent = 9,     // San Andreas -> Skyrim (v27): a pickup's model sent, or one San Andreas dropped
         Impact = 10,         // San Andreas -> Skyrim (v28): CJ's vehicle hit one of the actors in the proxy slot
         FrontendSound = 11,  // Skyrim -> San Andreas (v30): one of San Andreas's HUD sounds to play (protocol/cpp/hud_sounds.h)
+        VehicleCommand = 12,  // Skyrim -> San Andreas (v45): a vehicle out of CJ's garage, or its tuning onto the one he drives (protocol/cpp/garage.h)
     };
 
     struct MessageHeader
@@ -640,8 +646,24 @@ namespace AhShitRim::Protocol
         std::uint32_t argument;
         WeaponEntry   entries[kWeaponSlotCount];  // SetLoadout only
         std::uint16_t skills[kWeaponSkillCount];  // v13, SetLoadout only: the weapon skill stats to set
+        std::uint16_t flags;                      // v45 (reserved before): kWeaponCommand*
+    };
+
+    inline constexpr std::uint16_t kWeaponCommandHold = 0x1;  // WeaponCommand.flags (v45), GiveWeapon only: on foot CJ takes it in his hands at once
+
+    // Payload of a VehicleCommand message (v45): a vehicle as CJ's garage or the save keeps it.
+    struct VehicleCommand
+    {
+        std::uint16_t model;       // San Andreas's vehicle model id
+        std::uint8_t  flags;       // kVehicle*
+        std::uint8_t  paintJob;    // 0 based, kTunePaintJobNone for none
+        std::uint8_t  colours[4];  // its colour table indices
+        std::uint16_t upgrades[kUpgradeMax];  // its upgrade parts (San Andreas model ids), 0 for none
         std::uint16_t reserved;
     };
+
+    inline constexpr std::uint8_t kVehicleAirborne = 0x1;  // VehicleCommand.flags: a plane comes flying, CJ at its controls (as kSpawnAirborne)
+    inline constexpr std::uint8_t kVehicleDress = 0x2;     // nothing is made: the vehicle CJ drives, if it is this model, gets the colours, paint job and parts
 
     inline constexpr std::uint8_t kShotBullet = 0;  // ShotEvent.kind (v13): a bullet, or a shotgun's shot
     inline constexpr std::uint8_t kShotMelee = 1;   // a blow at a melee weapon's (or the fists') hit frame
@@ -941,6 +963,8 @@ namespace AhShitRim::Protocol
     static_assert(offsetof(ProjectileEvent, id) == 112);
     static_assert(sizeof(EffectEvent) == 32);
     static_assert(sizeof(CheatCommand) == 8);
+    static_assert(sizeof(VehicleCommand) == 40);
+    static_assert(offsetof(VehicleCommand, upgrades) == 8);
     static_assert(offsetof(CheatCommand, cheat) == 4);
     static_assert(sizeof(PickupCommand) == 16);
     static_assert(sizeof(PickupEvent) == 144);
@@ -965,6 +989,7 @@ namespace AhShitRim::Protocol
     static_assert(offsetof(PlayerState, vehicleOffset) == 56);
     static_assert(offsetof(PlayerState, vehicleHeading) == 68);
     static_assert(offsetof(PlayerState, damage) == 72);
+    static_assert(offsetof(PlayerState, character) == 76);
     static_assert(offsetof(PlayerState, weaponType) == 80);
     static_assert(offsetof(PlayerState, weaponSlot) == 81);
     static_assert(offsetof(PlayerState, weaponFlags) == 82);

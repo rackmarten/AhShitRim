@@ -79,6 +79,8 @@ add_executable(protocol_tests
     tests/cpp/test_tuning.cpp
     tests/cpp/test_debug_menu.cpp
     tests/cpp/test_wardrobe.cpp
+    tests/cpp/test_garage.cpp
+    tests/cpp/test_characters.cpp
     tests/cpp/test_menus.cpp
     tests/cpp/test_loot.cpp
     tests/cpp/test_rewards.cpp

@@ -1,6 +1,7 @@
 #include "wardrobe.h"
 
 #include "../../protocol/cpp/wardrobe.h"
+#include "characters.h"
 #include "cj_body.h"
 #include "log.h"
 
@@ -96,7 +97,7 @@ namespace AhShitRim::Wardrobe
 
     void Update(CPlayerPed* a_ped, bool a_busy)
     {
-        if (!pending || ++idle < kSettleFrames || a_busy) {
+        if (!pending || ++idle < kSettleFrames || a_busy || !CharacterModels::Himself(a_ped)) {
             return;
         }
         pending = false;

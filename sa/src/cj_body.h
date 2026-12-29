@@ -34,6 +34,10 @@ namespace AhShitRim::CjBody
     // a texture).
     void Rebuild();
 
+    // The same once his ped has another character's model (v45: a_character is his index in protocol/cpp/characters.h's list,
+    // -1 CJ himself).
+    void LookLike(int a_character);
+
     // Where his shots from the hip go and his arms point: straight ahead of his chest, level (Aim::ChestFacing),
     // from his bones as last posed (his heading before they are).
     CVector HipFacing(CPlayerPed* a_ped);

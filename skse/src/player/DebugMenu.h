@@ -6,7 +6,8 @@
 
 // The \ menu (docs/DESIGN.md, "The \ menu"): San Andreas's standard menu (Ammu-Nation's look, drawn by SaHud) while CJ has
 // the player, with a section for each thing San Andreas's shops do: Vehicles (spawn any of its land and air vehicles) and
-// Tuning (the colours, paint job and upgrade parts of the car CJ drives), the Wardrobe to come. The rules are in
+// Tuning (the colours, paint job and upgrade parts of the car CJ drives), the Garage that keeps such cars, Weapons, the
+// Wardrobe, Characters (who CJ looks like) and Homies. The rules are in
 // protocol/cpp/debug_menu.h; this is Skyrim's half: it reads San Andreas's files from the player's install, feeds the menu
 // CJ's actions and the last pose, and does what a row asks (a vehicle through PlayerSync's spawn, a tuning request over the
 // link). CJ stands still while it is open (the game runs on). Main thread only.

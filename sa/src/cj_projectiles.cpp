@@ -283,7 +283,7 @@ namespace AhShitRim::CjProjectiles
                 gFireManager.StartFire(at, 0.8f, 0, nullptr, static_cast<unsigned int>((std::max)(a_effect.seconds, 0.5f) * 1000.0f), 0, 0);
                 break;
             case Protocol::EffectKind::BurnCj:
-                if (a_ped && !a_ped->m_pFire) {
+                if (a_ped && !a_ped->m_pFire && !a_ped->bInVehicle) {
                     gFireManager.StartFire(a_ped, nullptr, 0.8f, 1, 7000, 0);
                 }
                 break;
@@ -508,6 +508,13 @@ namespace AhShitRim::CjProjectiles
             it->position += it->velocity * dt;
             it->projectile->SetPosition(it->position);
             ++it;
+        }
+        // In a vehicle CJ doesn't burn, however he caught fire (on his way in, too): San Andreas would drop a car with a
+        // burning driver to 75 health, about to blow up (CFire::ProcessFire). Its fires run before its world seats him, so
+        // putting him out here, after the frame, always comes first.
+        if (a_ped && a_ped->bInVehicle && a_ped->m_pFire) {
+            a_ped->m_pFire->Extinguish();
+            Log("projectiles: CJ's fire put out, he's in a vehicle");
         }
     }
 }

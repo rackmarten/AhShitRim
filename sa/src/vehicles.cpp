@@ -1079,13 +1079,13 @@ namespace AhShitRim::Vehicles
     {
         // AIR + a plane's name: the plane high above CJ, already flying, CJ its pilot. Nothing is in the way up there, and
         // the ground below is in reach of the ground's rays and the fall rescue.
-        void SpawnFlying(CPlayerPed* a_ped, CVehicleModelInfo* a_info, int a_model, const std::string& a_name)
+        CVehicle* SpawnFlying(CPlayerPed* a_ped, CVehicleModelInfo* a_info, int a_model, const std::string& a_name)
         {
             const int index = FreeSlot();
             CVehicle* vehicle = index >= 0 ? Create(a_info, a_model) : nullptr;
             if (!vehicle) {
                 Log(std::format("vehicle: no slot or no way to make the {}, nothing spawned flying", a_name));
-                return;
+                return nullptr;
             }
             const CVector feet = a_ped->GetPosition() - CVector(0.0f, 0.0f, a_ped->GetDistanceFromCentreOfMassToBaseOfModel());
             const auto&   look = TheCamera.m_aCams[TheCamera.m_nActiveCam].m_vecFront;
@@ -1112,15 +1112,16 @@ namespace AhShitRim::Vehicles
                             "gear up, CJ {}",
                 a_name, index, at.x, at.y, at.z, AirSpawn::kHeight, vehicle->GetHeading(), speed,
                 vehicle->m_pFlyingHandlingData ? vehicle->m_pFlyingHandlingData->m_fFormLift : 0.0f, Driven(a_ped) ? "at the controls" : "could not be seated"));
+            return vehicle;
         }
     }
 
-    void Spawn(CPlayerPed* a_ped, int a_model, bool a_airborne)
+    CVehicle* Spawn(CPlayerPed* a_ped, int a_model, bool a_airborne)
     {
         auto* info = InfoOf(a_model);
         if (!info) {
             Log(std::format("vehicle: {} is not a vehicle model, nothing spawned", a_model));
-            return;
+            return nullptr;
         }
         const auto name = NameOf(info, a_model);
         const auto kind = KindOf(info, a_model);
@@ -1130,11 +1131,11 @@ namespace AhShitRim::Vehicles
         }
         if (!traits.spawnable) {
             Log(std::format("vehicle: the {} is a {}, nothing spawned: {}", name, VehicleKinds::NameOf(kind), traits.refusal));
-            return;
+            return nullptr;
         }
         if (Driven(a_ped)) {
             Log(std::format("vehicle: CJ is in a vehicle, no {} spawned", name));
-            return;
+            return nullptr;
         }
         if (a_airborne && (!AirSpawn::Flies(static_cast<std::uint16_t>(a_model)) || info->m_nVehicleType != VEHICLE_PLANE)) {
             Log(std::format("vehicle: the {} doesn't come flying, spawned on the ground", name));
@@ -1144,11 +1145,10 @@ namespace AhShitRim::Vehicles
         CStreaming::LoadAllRequestedModels(false);
         if (CStreaming::ms_aInfoForModel[a_model].m_nLoadState != 1 || !info->m_pColModel) {  // LOADSTATE_LOADED
             Log(std::format("vehicle: the {} did not load, nothing spawned", name));
-            return;
+            return nullptr;
         }
         if (a_airborne) {
-            SpawnFlying(a_ped, info, a_model, name);
-            return;
+            return SpawnFlying(a_ped, info, a_model, name);
         }
         const auto     size = FootprintOf(info);
         Vehicle::Spot  spot;
@@ -1156,17 +1156,17 @@ namespace AhShitRim::Vehicles
         int            tried = 0;
         if (!FindSpot(a_ped, size, traits.maxUneven, spot, groundZ, tried)) {
             Log(std::format("vehicle: no flat, clear spot for the {} in front of CJ ({} tried), nothing spawned", name, tried));
-            return;
+            return nullptr;
         }
         const int index = FreeSlot();
         if (index < 0) {
             Log(std::format("vehicle: no slot for the {}, nothing spawned", name));
-            return;
+            return nullptr;
         }
         CVehicle* vehicle = Create(info, a_model);
         if (!vehicle) {
             Log(std::format("vehicle: no way to make the {} (type {}), nothing spawned", name, static_cast<int>(info->m_nVehicleType)));
-            return;
+            return nullptr;
         }
         Park(vehicle, info, spot, groundZ);
         Slot& slot = state.slots[index];
@@ -1177,6 +1177,7 @@ namespace AhShitRim::Vehicles
         const CVector& at = vehicle->GetPosition();
         Log(std::format("vehicle: {} ({}) spawned in slot {} at ({:.1f},{:.1f},{:.1f}), spot {} of {} tried, colours {}/{}", name, VehicleKinds::NameOf(kind),
             index, at.x, at.y, at.z, tried, Vehicle::kRings * std::size(Vehicle::kTurns), vehicle->m_nPrimaryColor, vehicle->m_nSecondaryColor));
+        return vehicle;
     }
 
     bool Restore(CPlayerPed* a_ped, const CVector& a_cj, const Restoration& a_car)

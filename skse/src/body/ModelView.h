@@ -21,6 +21,13 @@ namespace AhShitRim::ModelView
     // sends (those are odd). False when it is built already or doesn't build.
     bool AddModel(std::uint32_t a_id, const std::vector<std::uint8_t>& a_blob);
 
+    // The test kit: the models built (copies too), and the textures made for them with their pixels' bytes.
+    struct Counts
+    {
+        std::size_t models = 0, textures = 0, textureBytes = 0;
+    };
+    Counts DebugCounts();
+
     // Builds model a_of again under a_id (even, so never one San Andreas sends), to show it in two places in
     // one frame (two satchels). False while a_of isn't built.
     bool AddCopy(std::uint32_t a_of, std::uint32_t a_id);

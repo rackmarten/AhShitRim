@@ -283,6 +283,19 @@ TEST_CASE("Text styles place their text: clock top right, big messages up from t
     CHECK(ShadowPixels(screen, kHelp).first == 0.0f);
 }
 
+TEST_CASE("A menu's title stays inside its window, however long")
+{
+    const auto values = Values();
+    const auto screen = HudLayout::ScreenOf(1920.0f, 1080.0f);
+    const auto window = HudLayout::MenuWindow(screen, 10);
+    CHECK(HudLayout::MenuTitle(values, screen, "A").scaleX == doctest::Approx(HudLayout::kMenuTitle.scaleX));
+    const std::string title(60, 'A');
+    const auto        style = HudLayout::MenuTitle(values, screen, title);
+    CHECK(style.scaleX < HudLayout::kMenuTitle.scaleX);
+    const auto placed = HudLayout::Place(values, screen, style, title);
+    CHECK(placed.x + HudFont::Width(values, placed.params, title) <= window.x1);
+}
+
 TEST_CASE("The clock and money read as San Andreas shows them")
 {
     using namespace HudLayout;

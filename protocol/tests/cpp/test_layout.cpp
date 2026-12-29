@@ -94,7 +94,7 @@ TEST_CASE("protocol v30: HUD sounds")
 
 TEST_CASE("protocol v44: the CLEO switch")
 {
-    CHECK(kProtocolVersion == 44);
+    CHECK(kProtocolVersion == 45);
     CHECK(kInputCleoScripts == 0x200);
     CHECK((kInputCleoScripts & (kInputOwnsPlayer | kInputPaused | kInputFace | kInputScripted | kInputSeated | kInputWasted | kInputWastedCamera | kInputBusted | kInputHostileNear)) == 0);
     CHECK(sizeof(InputSlot) == 144);
@@ -339,6 +339,8 @@ TEST_CASE("the v31 slot and ring layout")
     CHECK(sizeof(WeaponEntry) == 8);
     CHECK(sizeof(WeaponCommand) == 136);
     CHECK(offsetof(WeaponCommand, skills) == 112);
+    CHECK(offsetof(PlayerState, character) == 76);
+    CHECK(offsetof(PlayerState, characterRefused) == 78);
     CHECK(offsetof(PlayerState, weaponType) == 80);
     CHECK(offsetof(PlayerState, weaponSlot) == 81);
     CHECK(offsetof(PlayerState, weaponFlags) == 82);

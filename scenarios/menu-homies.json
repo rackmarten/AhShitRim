@@ -19,7 +19,7 @@
 
     { "label": "\\ opens the menu", "cmd": "asr.key", "keys": "dik:0x2B", "close": false },
     { "cmd": "wait", "seconds": 0.5 },
-    { "label": "Homies is the last row", "cmd": "asr.menu", "goto": "Homies", "expect": ["open == true", "rows.length == 4", "rows.3 == \"> Homies\"", "why.length == 0"] },
+    { "label": "Homies is the last row", "cmd": "asr.menu", "goto": "Homies", "expect": ["open == true", "rows.length == 7", "rows.6 == \"> Homies\"", "why.length == 0"] },
     { "label": "E: its page", "cmd": "asr.key", "keys": "E", "close": false },
     { "cmd": "wait", "seconds": 0.3 },
     { "label": "nobody yet, nobody to send home", "cmd": "asr.menu",

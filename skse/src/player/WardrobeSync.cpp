@@ -1,5 +1,7 @@
 #include "player/WardrobeSync.h"
 
+#include "characters.h"
+#include "hud/SaHud.h"
 #include "player/PlayerSync.h"
 
 #include <fstream>
@@ -15,7 +17,14 @@ namespace AhShitRim::Wardrobe
             Queue         queue;
             bool          sent = false;       // the outfit was queued for sentFor
             std::uint32_t sentFor = 0;
+            int           character = Characters::kNobody;
         } state;
+
+        Request SkinRequest(int a_character)
+        {
+            const auto index = Characters::At(a_character) ? static_cast<std::uint16_t>(a_character) : Protocol::kSkinCj;
+            return { Protocol::kWearSkin, static_cast<std::uint8_t>(index & 0xFF), static_cast<std::uint8_t>(index >> 8) };
+        }
 
         std::string ReadText(const std::filesystem::path& a_path)
         {
@@ -56,7 +65,16 @@ namespace AhShitRim::Wardrobe
         SKSE::log::info("wardrobe: CJ takes off part {}", a_part);
     }
 
-    void Update(bool a_owned, std::uint32_t a_handover, bool a_posed, std::uint32_t a_poseFrame)
+    int Character() { return state.character; }
+
+    void Become(int a_character)
+    {
+        state.character = Characters::At(a_character) ? a_character : Characters::kNobody;
+        state.queue.Push(SkinRequest(state.character));
+        SKSE::log::info("characters: CJ looks like {}", Characters::LabelOf(state.character));
+    }
+
+    void Update(bool a_owned, std::uint32_t a_handover, bool a_posed, std::uint32_t a_poseFrame, std::uint16_t a_refused)
     {
         if (!a_owned) {
             state.sent = false;  // the next handover puts it on again
@@ -66,11 +84,18 @@ namespace AhShitRim::Wardrobe
             state.sent = true;
             state.sentFor = a_handover;
             state.queue.Clear();
+            state.queue.Push(SkinRequest(state.character));  // himself too: San Andreas may still have the last game's
             for (const auto& request : state.outfit.Requests(state.catalogue)) {
                 state.queue.Push(request);
             }
             SKSE::log::info("wardrobe: handover {}: sending the outfit ({} requests, {} changed from his start)", a_handover, state.queue.Size(),
                 state.outfit.Entries().size());
+        }
+        if (a_posed && a_refused != Protocol::kSkinCj && a_refused == state.character) {
+            const auto name = Characters::LabelOf(state.character);
+            SKSE::log::warn("characters: San Andreas couldn't make CJ look like {} (its AhShitRim.log says why)", name);
+            SaHud::ShowHelp(name + " doesn't load from your San Andreas, so CJ is himself.", 4.0f);
+            Become(Characters::kNobody);
         }
         Request request;
         if (a_posed && state.queue.Step(a_poseFrame, request)) {
@@ -90,6 +115,12 @@ namespace AhShitRim::Wardrobe
 
     void Save(SKSE::SerializationInterface* a_intfc)
     {
+        if (state.character != Characters::kNobody) {
+            const auto name = Characters::Write(state.character);
+            if (!a_intfc->WriteRecord(Characters::kRecordType, Characters::kVersion, name.data(), static_cast<std::uint32_t>(name.size()))) {
+                SKSE::log::error("characters: the co-save record could not be written");
+            }
+        }
         if (state.outfit.Empty()) {
             return;  // nothing changed: a save without the record loads as CJ's start (Revert empties the outfit, the handover sends it)
         }
@@ -111,8 +142,19 @@ namespace AhShitRim::Wardrobe
         SKSE::log::info("wardrobe: loaded {} clothes worn", state.outfit.Entries().size());
     }
 
+    void LoadCharacter(std::uint32_t a_version, const std::uint8_t* a_data, std::size_t a_size)
+    {
+        if (!Characters::Read(a_version, a_data, a_size, state.character)) {
+            SKSE::log::warn("characters: the co-save record (version {}, {} bytes) names nobody in the list, CJ is himself", a_version, a_size);
+            return;
+        }
+        state.sent = false;
+        SKSE::log::info("characters: the loaded save has CJ look like {}", Characters::LabelOf(state.character));
+    }
+
     void Revert()
     {
+        state.character = Characters::kNobody;
         state.outfit.Clear();
         state.queue.Clear();
         state.sent = false;

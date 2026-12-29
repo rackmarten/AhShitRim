@@ -35,7 +35,7 @@ namespace
 TEST_CASE("a record round trips")
 {
     const auto bytes = Write(Sample());
-    CHECK(bytes.size() == kSizeV6);
+    CHECK(bytes.size() == kSizeV7);
 
     Record back;
     REQUIRE(Read(kVersion, bytes.data(), bytes.size(), back) == Result::Ok);
@@ -71,7 +71,7 @@ TEST_CASE("the one-off pickups taken round trip, and a version 4 record has none
     auto r = Sample();
     r.pickupsTaken = { 80, 82, 84 };
     const auto bytes = Write(r);
-    CHECK(bytes.size() == kSizeV6 + 3 * 2);
+    CHECK(bytes.size() == kSizeV7 + 3 * 2);
     Record back;
     REQUIRE(Read(kVersion, bytes.data(), bytes.size(), back) == Result::Ok);
     CHECK(back.pickupsTaken == std::vector<std::uint16_t>{ 80, 82, 84 });
@@ -92,7 +92,7 @@ TEST_CASE("whether the essential flag was AhShitRim's round trips after the pick
     r.pickupsTaken = { 80, 82 };
     r.essentialOurs = false;
     const auto bytes = Write(r);
-    REQUIRE(bytes.size() == kSizeV6 + 2 * 2);
+    REQUIRE(bytes.size() == kSizeV7 + 2 * 2);
     CHECK(bytes.back() == 0);
 
     Record back;
@@ -101,7 +101,7 @@ TEST_CASE("whether the essential flag was AhShitRim's round trips after the pick
     CHECK(back.pickupsTaken == std::vector<std::uint16_t>{ 80, 82 });
 
     // The flag missing from a version 6 record: cut short.
-    CHECK(Read(6, bytes.data(), bytes.size() - 1, back) == Result::Short);
+    CHECK(Read(6, bytes.data(), kSizeV6 + 2 * 2 - 1, back) == Result::Short);
 
     // What a version 5 AhShitRim wrote (0.2.2, the release that lost Wasted after a level-up): the pickups, no flag.
     // Its saves made while the flag was set had it from AhShitRim, so the flag counts as ours and the load clears it.
@@ -237,4 +237,31 @@ TEST_CASE("armour is kept between none and a full bar")
     const auto low = Write(r);
     REQUIRE(Read(kVersion, low.data(), low.size(), back) == Result::Ok);
     CHECK(back.armor == 0.0f);
+}
+
+TEST_CASE("the car's paint job and parts come with version 7; an older record's car is stock")
+{
+    Record record;
+    record.car.model = 560;
+    record.car.paintJob = 2;
+    record.car.upgrades[0] = 1010;
+    record.car.upgrades[14] = 1087;
+    record.pickupsTaken = { 7, 9 };
+    auto   bytes = Write(record);
+    Record back;
+    REQUIRE(Read(kVersion, bytes.data(), bytes.size(), back) == Result::Ok);
+    CHECK(back.car.paintJob == 2);
+    CHECK(back.car.upgrades[0] == 1010);
+    CHECK(back.car.upgrades[14] == 1087);
+    CHECK(back.pickupsTaken.size() == 2);
+
+    REQUIRE(Read(6, bytes.data(), bytes.size() - (kSizeV7 - kSizeV6), back) == Result::Ok);
+    CHECK(back.car.model == 560);
+    CHECK(back.car.paintJob == AhShitRim::Protocol::kTunePaintJobNone);
+    CHECK(back.car.upgrades[0] == 0);
+
+    CHECK(Read(kVersion, bytes.data(), bytes.size() - 1, back) == Result::Short);
+    bytes[bytes.size() - 1] = 0xFF;  // no such part
+    REQUIRE(Read(kVersion, bytes.data(), bytes.size(), back) == Result::Ok);
+    CHECK(back.car.upgrades[14] == 0);
 }

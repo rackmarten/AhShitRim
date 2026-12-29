@@ -105,6 +105,36 @@ namespace AhShitRim::SkinModel
         return out;
     }
 
+    // Halves the biggest texture (each pixel the mean of four), for a model too big to send with a player's high-resolution
+    // skin. False when none is left that is worth halving.
+    inline bool HalveBiggestTexture(ModelIn& a_model)
+    {
+        TextureIn* biggest = nullptr;
+        for (auto& texture : a_model.textures) {
+            if (texture.width >= 128 && texture.height >= 128 && (!biggest || texture.rgba.size() > biggest->rgba.size())) {
+                biggest = &texture;
+            }
+        }
+        if (!biggest) {
+            return false;
+        }
+        TextureIn half;
+        half.width = biggest->width / 2;
+        half.height = biggest->height / 2;
+        half.rgba.resize(static_cast<std::size_t>(half.width) * half.height * 4);
+        const std::size_t row = static_cast<std::size_t>(biggest->width) * 4;
+        for (std::size_t y = 0; y < half.height; y++) {
+            for (std::size_t x = 0; x < half.width; x++) {
+                const auto* from = biggest->rgba.data() + y * 2 * row + x * 8;
+                for (std::size_t c = 0; c < 4; c++) {
+                    half.rgba[(y * half.width + x) * 4 + c] = static_cast<std::uint8_t>((from[c] + from[c + 4] + from[row + c] + from[row + c + 4] + 2) / 4);
+                }
+            }
+        }
+        *biggest = std::move(half);
+        return true;
+    }
+
     // The ModelChunk payloads (ModelChunkHeader + up to kModelChunkMax bytes) carrying a_blob.
     inline std::vector<std::vector<std::uint8_t>> Chunks(std::uint32_t a_model, const std::vector<std::uint8_t>& a_blob)
     {
