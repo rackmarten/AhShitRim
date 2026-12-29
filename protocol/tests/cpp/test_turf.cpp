@@ -73,6 +73,62 @@ TEST_CASE("turf: whose it was: the bases that died there once each, never a temp
     CHECK(Turf::FallbackFor({}) == std::vector<std::uint32_t>{ 0x00039CFC, 0x0001E770, 0x0003DF16 });  // bandits
 }
 
+TEST_CASE("turf: who lives in a place, by its keyword, by name for those without one, and bandits for the rest")
+{
+    using Turf::Gang;
+    const auto of = [](std::uint32_t a_location, std::vector<std::uint32_t> a_keywords) { return Turf::GangOf(a_location, a_keywords); };
+    CHECK(of(1, { Turf::kLocTypeClearable, 0x000130DF }) == Gang::Bandits);
+    CHECK(of(1, { 0x000130E2 }) == Gang::Undead);
+    CHECK(of(1, { Turf::kLocTypeDragonPriestLair }) == Gang::Undead);
+    CHECK(of(1, { 0x000130E6 }) == Gang::Forsworn);  // hagravens
+    CHECK(of(1, { 0x000130E3 }) == Gang::Falmer);    // Dwarven machines
+    CHECK(of(0x00019296, { Turf::kLocTypeClearable }) == Gang::Warlocks);  // Rimerock Burrow
+    CHECK(of(0x01019296, { Turf::kLocTypeClearable }) == Gang::Bandits);   // a mod's place
+    CHECK(of(0x00019296, { 0x000130DE }) == Gang::Beasts);                 // the keyword goes first
+}
+
+TEST_CASE("turf: a zone is the gang's with most of its places, the rarer one's of as many")
+{
+    using Turf::Gang;
+    const auto of = [](std::vector<Gang> a_places) { return Turf::GangOfZone(a_places); };
+    CHECK(of({ Gang::Bandits, Gang::Bandits, Gang::Vampires }) == Gang::Bandits);
+    CHECK(of({ Gang::Bandits, Gang::Vampires }) == Gang::Vampires);
+    CHECK(of({ Gang::Vampires, Gang::Bandits }) == Gang::Vampires);
+    CHECK(of({ Gang::Law }) == Gang::Law);
+    CHECK(of({ Gang::Law, Gang::Bandits }) == Gang::Bandits);
+    CHECK(of({}) == Gang::Bandits);
+}
+
+TEST_CASE("turf: the map says whose a square is and how to take it")
+{
+    using Turf::Gang;
+    using Turf::Paint;
+    using Sights = std::vector<Turf::Sight>;
+    const Turf::Zone wild{ 0, -2 }, whiterun{ 0, -1 };
+    const auto line = [](Turf::Zone a_zone, std::optional<Paint> a_paint, const Sights& a_places, std::string_view a_attack = {}) {
+        return Turf::Describe(a_zone, a_paint, Gang::Undead, a_places, a_attack).line;
+    };
+    CHECK(Turf::Describe(wild, {}, Gang::Undead, Sights{ { "A" } }).title == "The undead");
+    CHECK(line(wild, {}, { { "A" } }) == "Clear A to take this square.");
+    CHECK(line(wild, {}, { { "A" }, { "B" } }) == "Clear A or B to take this square.");
+    CHECK(line(wild, {}, { { "A" }, { "B" }, { "C" } }) == "Clear A, B or C to take this square.");
+    CHECK(line(wild, {}, { { "A" }, { "B" }, { "C" }, { "D" }, { "E" } }) == "Clear A, B, C or 2 more to take this square.");
+    // One the Dragonborn cleared can't be taken now: only the others are named, or why there's nothing to do yet.
+    CHECK(line(wild, {}, { { "A", false, true }, { "B" } }) == "Clear B to take this square.");
+    CHECK(line(wild, {}, { { "A", false, true } }) == "A is already cleared. Once enemies are back, clear it again to take this square.");
+    CHECK(Turf::Describe(wild, {}, Gang::Grove, Sights{}).title == "Nobody's");
+    // A capital without the title, with a place in its square and without.
+    CHECK(Turf::Describe(whiterun, {}, Gang::Law, Sights{}).title == "Whiterun");
+    CHECK(line(whiterun, {}, {}) == "Become Thane of Whiterun to take this square.");
+    CHECK(line(whiterun, {}, { { "A" } }) == "Become Thane of Whiterun or clear A to take this square.");
+    // Grove Street's.
+    CHECK(Turf::Describe(wild, Paint::Held, Gang::Grove, Sights{ { "A", true } }).title == "Grove Street");
+    CHECK(line(wild, Paint::Held, { { "A", true }, { "B" }, { "C", true } }) == "Taken at A and C.");
+    CHECK(line(wild, Paint::Held, { { "A", true } }, "A") == "A is under attack!");
+    CHECK(line(whiterun, Paint::City, {}) == "Yours as Thane of Whiterun.");
+    CHECK_FALSE(line(wild, Paint::Gap, {}).empty());
+}
+
 TEST_CASE("turf: a clear counts only when CJ sees the place go from not cleared to cleared")
 {
     Turf::Clears clears;

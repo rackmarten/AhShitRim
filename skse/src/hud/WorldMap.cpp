@@ -28,6 +28,7 @@ namespace AhShitRim::WorldMap
             std::optional<RE::WORLD_MAP_DATA::CameraData> camera;
             std::optional<RE::NiFrustum>                  frustum;    // the map camera's own, while ours is in its place
             RE::NiPointer<RE::NiCamera>                   flattened;  // the camera it's for
+            std::vector<Overlay::Shape>                   caption;    // the text about the square under the cursor, this frame's
         } state;
 
         RE::TESWorldSpace* Tamriel() { return RE::TESForm::LookupByID<RE::TESWorldSpace>(Turf::kTamriel); }
@@ -207,19 +208,62 @@ namespace AhShitRim::WorldMap
             }
         }
 
-        std::vector<TerritoryMap::Zone> HeldZones()
+        void AddBox(std::vector<Overlay::Shape>& a_out, const HudLayout::Rect& a_box, std::uint32_t a_colour)
         {
-            std::vector<TerritoryMap::Zone> out;
-            for (const auto& square : Turf::Squares()) {
-                out.push_back({ .square = square, .attacked = square.attacked });  // the zone under a counter-attack blinks
+            a_out.push_back({ Overlay::kWhite, { { a_box.x0, a_box.y0 }, { a_box.x1, a_box.y0 }, { a_box.x1, a_box.y1 }, { a_box.x0, a_box.y1 } }, a_colour });
+        }
+
+        // The square under the cursor (a pad's is in the middle of the screen, the map moving under it): a white line round
+        // it, a dot at each of its places, whose it is and how to take it.
+        void AddHovered(std::vector<Overlay::Shape>& a_out, RE::NiCamera* a_camera, float a_width, float a_height)
+        {
+            const auto* cursor = RE::MenuCursor::GetSingleton();
+            const auto  origin = ProjectWith(a_camera, { 0.0f, 0.0f, 0.0f }, a_width, a_height);
+            const auto  corner = ProjectWith(a_camera, { Turf::kZoneUnits, Turf::kZoneUnits, 0.0f }, a_width, a_height);
+            if (!cursor || !origin || !corner) {
+                return;
             }
-            return out;
+            const auto& at = cursor->GetRuntimeData();
+            const auto  world = TerritoryMap::WorldUnder({ at.cursorPosX, at.cursorPosY }, { origin->x, origin->y }, { corner->x, corner->y }, Turf::kZoneUnits);
+            const auto  about = world ? Turf::AboutAt(world->x, world->y) : std::nullopt;
+            if (!about) {
+                return;
+            }
+            const auto square = TerritoryMap::Painted(about->square);
+            const auto topLeft = ProjectWith(a_camera, { square.left, square.top, 0.0f }, a_width, a_height);
+            const auto bottomRight = ProjectWith(a_camera, { square.right, square.bottom, 0.0f }, a_width, a_height);
+            const float pixel = a_height / 1080.0f;
+            if (topLeft && bottomRight) {
+                for (const auto& line : TerritoryMap::Outline({ topLeft->x, topLeft->y, bottomRight->x, bottomRight->y }, 2.5f * pixel)) {
+                    AddBox(a_out, line, Packed({ 255, 255, 255, 230 }));
+                }
+            }
+            for (const auto& spot : about->spots) {
+                const auto on = ProjectWith(a_camera, { spot.at.x, spot.at.y, 0.0f }, a_width, a_height);
+                if (!on) {
+                    continue;
+                }
+                const auto dot = [&](float a_half, HudLayout::Colour a_colour) {
+                    AddBox(a_out, { on->x - a_half * pixel, on->y - a_half * pixel, on->x + a_half * pixel, on->y + a_half * pixel }, Packed(a_colour));
+                };
+                dot(7.0f, { 0, 0, 0, 255 });
+                dot(5.0f, spot.held ? HudLayout::Colour{ 70, 200, 0, 255 } : spot.cleared ? HudLayout::Colour{ 130, 130, 130, 255 } : HudLayout::Colour{ 255, 255, 255, 255 });
+            }
+            SaHud::MapCaption(about->caption.title, about->caption.line, at.cursorPosY > HudLayout::kMapCaptionClear * a_height, state.caption);
+            state.debug.title = about->caption.title;
+            state.debug.line = about->caption.line;
+            state.debug.spots = static_cast<int>(about->spots.size());
         }
 
         void Draw(RE::MapMenu* a_menu)
         {
+            state.caption.clear();
             state.debug.picture = false;
             state.debug.zones = 0;
+            state.debug.rivals = 0;
+            state.debug.title.clear();
+            state.debug.line.clear();
+            state.debug.spots = 0;
             if (!Ours(a_menu) || !LooksAtMap(a_menu)) {
                 Unflatten();
             }
@@ -234,9 +278,13 @@ namespace AhShitRim::WorldMap
             // San Andreas's sea all over the screen first: past the picture's edges it's what shows, not Skyrim's 3D map.
             shapes.push_back({ Overlay::kWhite, { { 0, 0 }, { width, 0 }, { width, height }, { 0, height } }, Packed(Radar::kSea) });
             Add(shapes, camera, TerritoryMap::Picture(*bounds, kCells), texture, width, height);
-            const auto   zones = HeldZones();
+            const auto   zones = Turf::Squares(), rivals = Turf::Rivals();
             const double seconds = static_cast<double>(GetTickCount64()) / 1000.0;
+            Add(shapes, camera, TerritoryMap::Zones(rivals, seconds), Overlay::kWhite, width, height);
             Add(shapes, camera, TerritoryMap::Zones(zones, seconds), Overlay::kWhite, width, height);
+            if (LooksAtMap(a_menu)) {
+                AddHovered(shapes, camera, width, height);
+            }
 
             Overlay::Target target;
             if (Overlay::DrawNow(shapes, &target)) {
@@ -246,6 +294,7 @@ namespace AhShitRim::WorldMap
                 }
                 debug.picture = true;
                 debug.zones = static_cast<int>(zones.size());
+                debug.rivals = static_cast<int>(rivals.size());
                 debug.targetWidth = target.width;
                 debug.targetHeight = target.height;
                 debug.targetFormat = target.format;
@@ -293,6 +342,10 @@ namespace AhShitRim::WorldMap
             {
                 Draw(a_this);
                 original(a_this);
+                // Over the menu's movie, so no marker lies on the text.
+                if (state.debug.picture && !state.caption.empty()) {
+                    Overlay::DrawNow(state.caption);
+                }
             }
             static inline REL::Relocation<decltype(thunk)> original;
         };

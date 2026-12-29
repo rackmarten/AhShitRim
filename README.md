@@ -164,7 +164,7 @@ While CJ has the player, San Andreas's radar stands in for Skyrim's compass, bot
 
 The map is a San Andreas-style map of Skyrim the launcher paints from your own plugins when it starts (`radar-map.png` and `radar-map.json` in `Documents\My Games\AhShitRim`); without it the radar shows plain grey ground.
 
-Skyrim's own map (in Tab's menu) shows the same picture while CJ has the player, seen straight down, with the zones Grove Street holds painted green. Its markers, quest targets, waypoint, fast travel, zoom and local map work as ever. Without the picture, for the Dragonborn and on Solstheim it's Skyrim's usual map.
+Skyrim's own map (in Tab's menu) shows the same picture while CJ has the player, seen straight down, with every square in the colour of whoever holds it, as San Andreas's map shows its gangs: Grove Street green, bandits purple, the undead yellow, warlocks blue, vampires dark red, Forsworn orange, Falmer cyan, beasts brown, and the law (the capitals' guards, the Vigilants of Stendarr) dark grey. Point at a square to see whose it is and what to clear to take it. Its markers, quest targets, waypoint, fast travel, zoom and local map work as ever. Without the picture, for the Dragonborn and on Solstheim it's Skyrim's usual map.
 
 ## Wanted level and Busted
 

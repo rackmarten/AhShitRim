@@ -10,6 +10,7 @@
 // bottom left (#900: protocol/cpp/radar.h, RadarScene), and Skyrim's compass, attribute bars and crosshair hidden (the compass stays
 // with [Hud] Compass=1). The text styles below show whenever something asks for them.
 #include "help_queue.h"
+#include "hud/Overlay.h"
 #include "hud_sounds.h"
 
 namespace AhShitRim::Protocol
@@ -90,4 +91,9 @@ namespace AhShitRim::SaHud
     // The radar's map as the overlay has it (its texture, and the world's left, top, right and bottom edges in Skyrim
     // units); false when no radar-map.png was read.
     bool RadarMap(std::uint32_t& a_texture, float& a_left, float& a_top, float& a_right, float& a_bottom);
+
+    // Adds the territory map's text about a square (HudLayout::kMapTitle, kMapLine) on a dark box, as shapes to draw with
+    // Overlay::DrawNow. At the top of the screen instead of the bottom with a_top
+    // (the cursor is where the text would be). Nothing before San Andreas's fonts are read. Main thread.
+    void MapCaption(const std::string& a_title, const std::string& a_line, bool a_top, std::vector<Overlay::Shape>& a_out);
 }

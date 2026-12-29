@@ -197,6 +197,13 @@ namespace AhShitRim::HudLayout
     // CHud::DrawVehicleName: the vehicle CJ is in, green, its top 104 units over the screen's bottom.
     inline constexpr TextStyle kVehicleName{ HudFont::Style::Menu, 1.0f, 1.5f, true, 2, HudFont::Align::Right, 608.0f, 344.0f, Edge::End, Edge::End, false, 0.0f, kGreen };
 
+    // The territory map's line about the zone under the cursor, over Skyrim's button bar: whose it is, and under it how to
+    // take it (the caption's y is where the line's last row ends, the title sits on its first).
+    inline constexpr TextStyle kMapTitle{ HudFont::Style::Subtitles, 0.6f, 1.25f, true, 1, HudFont::Align::Centre, 320.0f, 362.0f, Edge::Middle, Edge::End, true, 0.0f, kLightGray };
+    inline constexpr TextStyle kMapLine{ HudFont::Style::Subtitles, 0.42f, 0.9f, true, 1, HudFont::Align::Centre, 320.0f, 384.0f, Edge::Middle, Edge::End, true, 440.0f, kLightGray };
+    inline constexpr float kMapTopTitle = 44.0f;       // the title's bottom, HUD units, with the text at the top instead...
+    inline constexpr float kMapCaptionClear = 0.62f;  // ...which it is with the cursor lower than this much of the screen
+
     inline constexpr float kHelpPadding = 4.0f;  // the help box round its text, HUD units
     inline constexpr Colour kHelpBox{ 0, 0, 0, 190 };
     inline constexpr float kStarSpacing = 19.0f;  // between wanted stars, HUD units
