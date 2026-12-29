@@ -1,8 +1,9 @@
 // The characters CJ can look like (v45, the \ menu's Characters), the game-free half: San Andreas's own people by the name
 // they go by, sorted into categories. Both games go by this list: Skyrim shows the ones the player's install has and asks for
 // one by its index, San Andreas puts that model on CJ (sa/src/characters.cpp). He stays CJ underneath: his moves, his voice,
-// his weapons and his clothes for when he is himself again. San Andreas's streetwalkers, strippers and the crack den's
-// workers aren't listed. Header-only and free of game types.
+// his weapons and his clothes for when he is himself again. Not listed: the crack den's workers, the
+// girlfriends' other models (<name>1 and 2) and two whose skeleton isn't CJ's (bones, poolguy). Header-only and free of
+// game types.
 
 #pragma once
 
@@ -26,6 +27,7 @@ namespace AhShitRim::Characters
         Workers,
         CityMen,
         CityWomen,
+        Nightlife,
         Country,
         Sport,
         Count,
@@ -41,6 +43,7 @@ namespace AhShitRim::Characters
         case Category::Workers: return "Workers";
         case Category::CityMen: return "City men";
         case Category::CityWomen: return "City women";
+        case Category::Nightlife: return "Nightlife";
         case Category::Country: return "Country folk";
         default: return "Sport and beach";
         }
@@ -48,7 +51,7 @@ namespace AhShitRim::Characters
 
     struct Character
     {
-        std::uint16_t    id;     // the model id in peds.ide; 0 for one the story loads by name (gta3.img's <key>.dff)
+        std::uint16_t    id;     // the model id in peds.ide; 0 for one peds.ide doesn't name (gta3.img's <key>.dff)
         std::string_view key;    // the model's name, lower case: what the save keeps
         std::string_view label;  // what the menu calls them; the same label again in a category gets a number
         Category         category;
@@ -115,6 +118,7 @@ namespace AhShitRim::Characters
         { 117, "triada", "Triads", Category::Gangs },
         { 118, "triadb", "Triads", Category::Gangs },
         { 120, "triboss", "Triad boss", Category::Gangs },
+        { 0, "mediatr", "Mediator", Category::Gangs },
         { 121, "dnb1", "Da Nang Boys", Category::Gangs },
         { 122, "dnb2", "Da Nang Boys", Category::Gangs },
         { 123, "dnb3", "Da Nang Boys", Category::Gangs },
@@ -144,7 +148,10 @@ namespace AhShitRim::Characters
         { 281, "sfpd1", "San Fierro police", Category::Services },
         { 282, "lvpd1", "Las Venturas police", Category::Services },
         { 284, "lapdm1", "Motorcycle police", Category::Services },
+        { 0, "sfpdm1", "Motorcycle police", Category::Services },
+        { 0, "lvpdm1", "Motorcycle police", Category::Services },
         { 283, "csher", "Country sheriff", Category::Services },
+        { 0, "cdeput", "Country deputy", Category::Services },
         { 288, "dsher", "Desert sheriff", Category::Services },
         { 285, "swat", "SWAT", Category::Services },
         { 286, "fbi", "FBI", Category::Services },
@@ -181,6 +188,7 @@ namespace AhShitRim::Characters
         { 171, "vwmybjd", "Blackjack dealer", Category::Workers },
         { 172, "vwfycrp", "Croupier", Category::Workers },
         { 11, "vbfycrp", "Croupier", Category::Workers },
+        { 0, "wfycrp", "Croupier", Category::Workers },
         { 189, "wmyva", "Valet", Category::Workers },
         { 252, "wmyva2", "Valet", Category::Workers },
         { 255, "wmych", "Chauffeur", Category::Workers },
@@ -190,9 +198,12 @@ namespace AhShitRim::Characters
         { 234, "swmocd", "Cab driver", Category::Workers },
         { 261, "wmycd1", "Cab driver", Category::Workers },
         { 262, "bmocd", "Cab driver", Category::Workers },
+        { 0, "wmycd2", "Cab driver", Category::Workers },
         { 61, "wmyplt", "Pilot", Category::Workers },
         { 76, "wfystew", "Flight attendant", Category::Workers },
         { 16, "bmyap", "Airport worker", Category::Workers },
+        { 0, "somyap", "Airport worker", Category::Workers },
+        { 0, "vwmyap", "Airport worker", Category::Workers },
         { 50, "wmymech", "Mechanic", Category::Workers },
         { 27, "wmycon", "Builder", Category::Workers },
         { 153, "wmyconb", "Builder", Category::Workers },
@@ -252,6 +263,11 @@ namespace AhShitRim::Characters
         { 213, "vwmotr2", "Drifter", Category::CityMen },
         { 230, "swmotr5", "Drifter", Category::CityMen },
         { 239, "swmotr4", "Drifter", Category::CityMen },
+        { 0, "sbmotr1", "Drifter", Category::CityMen },
+        { 0, "sbmotr3", "Drifter", Category::CityMen },
+        { 0, "sbmytr4", "Drifter", Category::CityMen },
+        { 0, "wmotrm1", "Drifter", Category::CityMen },
+        { 0, "wmotrm2", "Drifter", Category::CityMen },
         { 210, "omoboat", "Boatman", Category::CityMen },
         { 62, "wmopj", "Man in pyjamas", Category::CityMen },
         { 258, "heck1", "Heckler", Category::CityMen },
@@ -263,6 +279,7 @@ namespace AhShitRim::Characters
         { 93, "wfyst", "Young woman", Category::CityWomen },
         { 226, "sofyst", "Young woman", Category::CityWomen },
         { 233, "swfyst", "Young woman", Category::CityWomen },
+        { 0, "vhfyst", "Young woman", Category::CityWomen },
         { 10, "bfost", "Older woman", Category::CityWomen },
         { 39, "hfost", "Older woman", Category::CityWomen },
         { 54, "ofost", "Older woman", Category::CityWomen },
@@ -287,6 +304,25 @@ namespace AhShitRim::Characters
         { 141, "sofybu", "Businesswoman", Category::CityWomen },
         { 148, "bfybu", "Businesswoman", Category::CityWomen },
         { 150, "wfybu", "Businesswoman", Category::CityWomen },
+        { 0, "swfotr1", "Drifter", Category::CityWomen },
+        { 87, "vwfyst1", "Stripper", Category::Nightlife },
+        { 244, "vbfyst2", "Stripper", Category::Nightlife },
+        { 246, "vhfyst3", "Stripper", Category::Nightlife },
+        { 256, "sbfystr", "Stripper", Category::Nightlife },
+        { 257, "swfystr", "Stripper", Category::Nightlife },
+        { 63, "bfypro", "Streetwalker", Category::Nightlife },
+        { 64, "hfypro", "Streetwalker", Category::Nightlife },
+        { 75, "swfopro", "Streetwalker", Category::Nightlife },
+        { 85, "vwfypro", "Streetwalker", Category::Nightlife },
+        { 152, "wfypro", "Streetwalker", Category::Nightlife },
+        { 207, "vhfypro", "Streetwalker", Category::Nightlife },
+        { 237, "shfypro", "Streetwalker", Category::Nightlife },
+        { 238, "sbfypro", "Streetwalker", Category::Nightlife },
+        { 243, "sfypro", "Streetwalker", Category::Nightlife },
+        { 245, "vbfypro", "Streetwalker", Category::Nightlife },
+        { 0, "vwfypr1", "Streetwalker", Category::Nightlife },
+        { 178, "wfysex", "Adult shop clerk", Category::Nightlife },
+        { 249, "bmypimp", "Pimp", Category::Nightlife },
         { 34, "dwmylc1", "Country man", Category::Country },
         { 202, "dwmylc2", "Country man", Category::Country },
         { 128, "dnmylc", "Country man", Category::Country },
