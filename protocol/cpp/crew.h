@@ -140,6 +140,13 @@ namespace AhShitRim::Crew
     // San Andreas's player group holds 7 followers (CPedGroupMembership: 8 members, the leader the last).
     inline constexpr int kFollowerMax = 7;
 
+    // How many more the \ menu can call: the group's places, and San Andreas plays kCrewMax homies in all (one more would be
+    // there unseen). a_crew follow or are on their way, a_about homies are about, a_coming more are to be made.
+    inline constexpr int CallRoom(int a_crew, int a_about, int a_coming)
+    {
+        return std::clamp((std::min)(kFollowerMax - a_crew, static_cast<int>(Protocol::kCrewMax) - a_about - a_coming), 0, kFollowerMax);
+    }
+
     // San Andreas's respect table (CStats::FindMaxNumberOfGroupMembers: 0, 2, 3, 4, 5, 6, 7), Skyrim's Thane titles
     // its steps: one title leads 2, six or more lead 7.
     inline constexpr int SizeFor(int a_thanes)

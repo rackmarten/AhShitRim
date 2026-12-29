@@ -1436,6 +1436,9 @@ namespace AhShitRim::PlayerSync
                 }
                 DebugMenu::Update({ moveX, actions.moveY, actions.buttons, std::exchange(state.shopActivate, false) }, a_delta, valid ? &pose : nullptr);
             }
+            if (!OwnMenuOpen()) {
+                state.shopActivate = false;  // an E pressed as the menu closed isn't the next one's
+            }
             Activation::Update(a_player, state.anchor, valid ? &pose : nullptr, MenuHasInput() || scene || OwnMenuOpen());
             const auto scope = valid ? Weapons::ScopeOf(pose.cameraMode) : Weapons::Scope::None;
             // A vehicle's first-person view sits out in front of it (Camera::OutOfBox), and CJ isn't drawn in it: San

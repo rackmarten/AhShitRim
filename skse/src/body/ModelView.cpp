@@ -7,6 +7,7 @@
 #include <tuple>
 
 #include "albedo.h"
+#include "pixel_key.h"
 #include "body.h"
 #include "skin_model.h"
 #include "vehicle_lights.h"
@@ -87,6 +88,7 @@ namespace AhShitRim::ModelView
             bool                                         templateFailed = false;
             std::map<std::uint32_t, std::unique_ptr<Built>> models;  // every one built, by id
             std::vector<RE::NiPointer<RE::NiSourceTexture>> textures;  // never destroyed, as in PerkeleRim
+            std::map<Pixels::Key, RE::NiSourceTexture*>  byPixels;  // the same ones by what's in them: a model sent again uses them again
             RE::NiSourceTexture*                         flatNormal = nullptr;
             RE::NiPointer<RE::NiAlphaProperty>           cutout;
             RE::NiPointer<RE::NiAlphaProperty>           blend;
@@ -184,8 +186,13 @@ namespace AhShitRim::ModelView
             return levels;
         }
 
+        // The texture with these pixels: the one there is, or a new one called a_name.
         RE::NiSourceTexture* MakeTexture(std::uint32_t a_width, std::uint32_t a_height, const std::uint8_t* a_rgba, const std::string& a_name)
         {
+            const auto key = Pixels::KeyOf(a_width, a_height, a_rgba);
+            if (const auto had = state.byPixels.find(key); had != state.byPixels.end()) {
+                return had->second;
+            }
             auto* device = RE::BSGraphics::Renderer::GetDevice();
             if (!device) {
                 return nullptr;
@@ -219,6 +226,7 @@ namespace AhShitRim::ModelView
             }
             auto* source = Wrap(texture, view, a_width, a_height, static_cast<std::uint32_t>(levels.size()), a_name);
             state.textures.emplace_back(source);
+            state.byPixels.emplace(key, source);
             return source;
         }
 

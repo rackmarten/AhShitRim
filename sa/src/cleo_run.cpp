@@ -6,6 +6,7 @@
 
 #include <CRunningScript.h>
 #include <CTheScripts.h>
+#include <CTimer.h>
 
 #include <Windows.h>
 
@@ -66,6 +67,7 @@ namespace AhShitRim::CleoRun
     {
         const ::CleoScripts::Block mainBlock{ reinterpret_cast<std::uintptr_t>(CTheScripts::ScriptSpace), kMainBlockSize };
         const ::CleoScripts::Block missionBlock{ reinterpret_cast<std::uintptr_t>(CTheScripts::MissionBlock), kMissionBlockSize };
+        const int stepMs = static_cast<int>(CTimer::ms_fTimeStep / 50.0f * 1000.0f);  // CTimer::GetTimeStepInMS
         roster.BeginFrame();
         int guard = 0;
         CRunningScript* next = nullptr;
@@ -83,9 +85,17 @@ namespace AhShitRim::CleoRun
             if (verdict.failed) {
                 continue;
             }
+            // The script's own timers (TIMERA, TIMERB), which San Andreas's loop moves on before each script runs.
+            script->m_anTimers[0] += stepMs;
+            script->m_anTimers[1] += stepMs;
             if (!ProcessGuarded(script)) {
                 roster.Fail(self, code);
                 Log(std::format("cleo: script \"{}\" raised an exception and is left alone from now on", ::CleoScripts::NameOf(script->m_szName)));
+            }
+            // It ended the next one, which leads into the list of ended scripts now: the rest run next frame, as in
+            // San Andreas's loop (0x46A226). They haven't ended, so the roster keeps what it knows of them.
+            if (next && !next->m_bIsActive) {
+                return;
             }
         }
         roster.EndFrame();

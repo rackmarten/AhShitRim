@@ -444,3 +444,15 @@ TEST_CASE("crew: a follower of a model that isn't the crew's is left out of the 
     REQUIRE(back.followers.size() == 1);
     CHECK(back.followers[0].weapon == 2);
 }
+
+TEST_CASE("crew: the menu calls no more than follow CJ, nor than San Andreas can play")
+{
+    CHECK(Crew::CallRoom(0, 0, 0) == 7);
+    CHECK(Crew::CallRoom(3, 3, 0) == 4);
+    CHECK(Crew::CallRoom(7, 7, 0) == 0);
+    CHECK(Crew::CallRoom(0, 15, 0) == 7);   // a town's homies about: room for a crew
+    CHECK(Crew::CallRoom(0, 18, 0) == 6);   // and three who came to help
+    CHECK(Crew::CallRoom(2, 18, 2) == 4);   // two of the crew still to come
+    CHECK(Crew::CallRoom(0, 24, 0) == 0);
+    CHECK(Crew::CallRoom(0, 30, 0) == 0);
+}

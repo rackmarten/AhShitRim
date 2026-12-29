@@ -55,6 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A dragon's breath (or any fire of Skyrim's) no longer sets CJ on fire while he's in a vehicle. He screamed at the wheel, and San Andreas took a car with a burning driver straight down to the last of its health.
 - The car a save was made in comes back with its paint job and upgrade parts, not only its colours.
+- Changing a vehicle's colours or parts no longer fills video memory with new copies of the same textures: Skyrim's side keeps one of each picture and uses it again.
 - Homies share one copy of their model's textures. Each used to have its own, so a high-resolution skin mod took its full size in memory once for every homie (reported on Discord).
 - A skin too big to send to Skyrim (a 2048 x 2048 texture) is scaled down until it fits. CJ or a homie wearing one wasn't drawn.
 - Handing the player to CJ with F10 right after loading a save CJ had been in, before the mod did it by itself, no longer makes CJ take the player again the next time F10 gives him back.
