@@ -2,7 +2,10 @@
 
 #include "Ini.h"
 #include "gxt.h"
+#include "img.h"
 #include "hud/SaHud.h"
+#include "player/Arms.h"
+#include "player/GarageSync.h"
 #include "player/Homies.h"
 #include "player/PlayerSync.h"
 #include "player/WardrobeSync.h"
@@ -41,7 +44,7 @@ namespace AhShitRim::DebugMenu
         std::string_view View(const std::vector<std::uint8_t>& a_bytes) { return { reinterpret_cast<const char*>(a_bytes.data()), a_bytes.size() }; }
 
         // What a row asks for.
-        void Perform(const Action& a_action)
+        void Perform(const Action& a_action, const Context& a_context)
         {
             switch (a_action.what) {
             case Do::Spawn: {
@@ -70,6 +73,31 @@ namespace AhShitRim::DebugMenu
             case Do::SendHome:
                 Homies::SendHome();
                 break;
+            case Do::Give:
+                if (const auto* weapon = WeaponOf(a_action.arg0)) {
+                    Arms::Give(weapon->type, weapon->rounds, true);
+                    if (weapon->type == Weapons::SatchelCharge) {
+                        Arms::Give(Weapons::Detonator, 1);
+                    }
+                    SKSE::log::info("menu: gives CJ the {}", weapon->name);
+                }
+                break;
+            case Do::Store:
+                SaHud::ShowHelp(Garage::Store(a_action.arg0, a_context.driven), 3.0f);
+                break;
+            case Do::Fetch:
+                if (const auto refusal = Garage::Fetch(a_action.arg0); refusal.empty()) {
+                    Close();  // the vehicle is in front of CJ, as from Vehicles
+                } else {
+                    SaHud::ShowHelp(refusal, 3.0f);
+                }
+                break;
+            case Do::Discard:
+                Garage::Discard(a_action.arg0);
+                break;
+            case Do::Become:
+                Wardrobe::Become(a_action.item == Protocol::kSkinCj ? Characters::kNobody : a_action.item);
+                break;
             default: break;
             }
         }
@@ -81,6 +109,14 @@ namespace AhShitRim::DebugMenu
             context.worn = Wardrobe::Worn();
             context.crewOn = Homies::On();
             context.crew = Homies::CrewCount();
+            context.garage = &Garage::All();
+            context.character = Wardrobe::Character();
+            for (const auto& entry : Arms::Loadout()) {
+                if (entry.type && entry.type <= Weapons::kLastCarried) {
+                    context.carried |= std::uint64_t{ 1 } << entry.type;
+                    context.rounds[entry.type] = entry.ammo;
+                }
+            }
             return context;
         }
 
@@ -138,12 +174,27 @@ namespace AhShitRim::DebugMenu
             return found == texts.end() ? std::string() : found->second;
         });
         auto vehicles = BuildVehicleList(names);
+        // The characters the install has: peds.ide's, and the story's in gta3.img.
+        const auto        peds = ReadFile(sa / "data" / "peds.ide");
+        std::ifstream     archive(sa / "models" / "gta3.img", std::ios::binary);
+        const Img::Reader read = [&archive](std::uint64_t a_offset, void* a_out, std::size_t a_size) {
+            archive.clear();
+            archive.seekg(static_cast<std::streamoff>(a_offset));
+            return static_cast<bool>(archive.read(static_cast<char*>(a_out), static_cast<std::streamsize>(a_size)));
+        };
+        const auto directory = Img::ReadDirectory(read);
+        auto       present = Characters::Present(View(peds), [&](const std::string& a_name) { return directory && Img::Find(*directory, a_name); });
+        SKSE::log::info("menu: {} of {} characters in the install", std::count(present.begin(), present.end(), true), present.size());
         SKSE::log::info("menu: {} vehicles by name, {} car models with parts, {} colours", vehicles.size(), state.catalogue.ModelCount(), state.palette.size());
 
         state.menu = Menu{};
+        auto garage = std::make_unique<GarageSection>(vehicles);
         state.menu.Add(std::make_unique<VehiclesSection>(std::move(vehicles)));
         state.menu.Add(std::make_unique<TuningSection>(&state.catalogue, &state.palette));
+        state.menu.Add(std::move(garage));
+        state.menu.Add(std::make_unique<WeaponsSection>());
         state.menu.Add(std::make_unique<WardrobeSection>(&Wardrobe::Clothes()));
+        state.menu.Add(std::make_unique<CharactersSection>(std::move(present)));
         state.menu.Add(std::make_unique<HomiesSection>());
         state.ready = true;
     }
@@ -195,7 +246,7 @@ namespace AhShitRim::DebugMenu
         const auto result = state.menu.Step(context, a_controls, a_delta);
         switch (result.event) {
         case Event::Close: Close(); return;
-        case Event::Act: Perform(result.action); break;
+        case Event::Act: Perform(result.action, context); break;
         case Event::Refused:
             // The help box already says why while the row is highlighted (Draw's prompt), unless a message is up in its place.
             if (SaHud::HelpShowing()) {

@@ -54,8 +54,11 @@ namespace AhShitRim::Projectiles
     void VehicleBlast(RE::PlayerCharacter* a_player, const RE::NiPoint3& a_at, bool a_hurtCj);
 
     // Skyrim's fire hit CJ (a spell, a trap, burning oil): San Andreas sets him alight as its own fire does, unless he
-    // burns already or was set alight under a second ago.
+    // burns already or was set alight under a second ago. Not in a vehicle: there the vehicle takes it.
     void BurnCj(RE::PlayerCharacter* a_player);
+
+    // The test kit's: Skyrim's Flames on the player, once, cast by whoever is near; false when nobody is.
+    bool DebugFire(RE::PlayerCharacter* a_player);
 
     // Back to Skyrim's own player: projectiles in flight and satchels are dropped and gas clouds cleared.
     void Clear();

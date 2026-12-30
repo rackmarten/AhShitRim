@@ -56,6 +56,8 @@ namespace AhShitRim::CjBody
             bool          failed = false;      // the last build failed; tried again when the geometry changes
             std::uint32_t model = 0;
             std::uint32_t boneCount = 0;
+            int           character = -1;             // who he looks like (LookLike), -1 himself
+            std::map<int, std::uint32_t> characters;  // each one's model id, the same every time CJ is them: Skyrim keeps what it was sent
             bool          poseLogged = false;
             bool          havePelvis = false;
             CVector       pelvis;     // his pelvis joint from his position, last posed frame (metres)
@@ -475,6 +477,14 @@ namespace AhShitRim::CjBody
                 triangles += static_cast<std::uint32_t>(mesh.indices.size() / 3);
             }
             auto blob = SkinModel::Serialize(model);
+            int  halved = 0;
+            while (blob.size() > Protocol::kModelSizeMax && SkinModel::HalveBiggestTexture(model)) {
+                halved++;
+                blob = SkinModel::Serialize(model);
+            }
+            if (halved) {
+                Log(std::format("body: {}'s textures are too big to send, halved {} time(s)", a_what, halved));
+            }
             if (blob.size() > Protocol::kModelSizeMax || !SkinModel::Parse(blob.data(), blob.size())) {
                 Log(std::format("body: {}'s model ({} bytes, {} meshes) would not load in Skyrim, not sent", a_what, blob.size(), model.meshes.size()));
                 return {};
@@ -501,7 +511,13 @@ namespace AhShitRim::CjBody
             if (blob.empty()) {
                 return false;
             }
-            state.model = static_cast<std::uint32_t>(::GetTickCount64()) | 1;  // new for every build, also across restarts
+            // New for every build of CJ himself (his clothes), also across restarts.
+            state.model = state.character < 0 ? ModelSender::NewId() : 0;
+            if (!state.model) {
+                auto& id = state.characters[state.character];
+                id = id ? id : ModelSender::NewId();
+                state.model = id;
+            }
             state.boneCount = bones;
             auto       chunks = SkinModel::Chunks(state.model, blob);
             const auto chunkCount = chunks.size();
@@ -656,6 +672,12 @@ namespace AhShitRim::CjBody
     void Rebuild()
     {
         state.geometry = nullptr;  // Update sees a geometry it hasn't built
+    }
+
+    void LookLike(int a_character)
+    {
+        state.character = a_character;
+        Rebuild();
     }
 
     void Install()

@@ -55,6 +55,7 @@ namespace AhShitRim::Vitals
     // Unbound counts as running.
     const char* DebugTempleCell();
     bool        DebugUnbound();
+    bool        DebugBurning(RE::PlayerCharacter* a_player);  // a Skyrim fire effect is on the player
 
     // CJ caught in his own blast, fire or gas (v15, Projectiles): a_damage San Andreas health points off his
     // armour first, then Skyrim's health, as San Andreas's own damage goes. Not while Wasted runs.

@@ -48,6 +48,7 @@
 #include "player/Hitboxes.h"
 #include "player/Projectiles.h"
 #include "player/Riders.h"
+#include "player/GarageSync.h"
 #include "player/Homies.h"
 #include "player/Shots.h"
 #include "player/Shouting.h"
@@ -1494,7 +1495,8 @@ namespace AhShitRim::PlayerSync
             People::Update(a_player, state.anchor, valid ? &pose : nullptr, scene || MenuHasInput());
             WorldPickups::Update(a_player, state.anchor, state.handover, a_delta, valid ? &pose : nullptr, Vitals::IsWasted() || state.reanchoring);
             Homies::Update(a_player, state.anchor, state.handover, valid ? &pose : nullptr, onFoot && !MenuHasInput(), target.id, a_delta);  // v39: the Grove Street crew
-            Wardrobe::Update(state.owned, state.handover, valid, valid ? pose.frame : 0);  // v42: CJ's outfit, sent whole at each handover
+            Garage::Update(valid ? &pose : nullptr, a_delta);  // v45: the save's car gets its tuning back
+            Wardrobe::Update(state.owned, state.handover, valid, valid ? pose.frame : 0, valid ? pose.characterRefused : Protocol::kSkinCj);  // v42: CJ's outfit, sent whole at each handover
             ModelView::EndFrame();
             HideSneakEye(!state.sneak);
 
@@ -1536,6 +1538,12 @@ namespace AhShitRim::PlayerSync
             state.resumePending = false;
             state.carRequest = state.resume.car;
             state.carForNext = state.carRequest.model != 0;
+            Garage::Car tuned;  // the handover brings the car in its colours, this the rest
+            tuned.model = state.carRequest.model;
+            tuned.paintJob = state.carRequest.paintJob;
+            std::copy(std::begin(state.carRequest.colours), std::end(state.carRequest.colours), tuned.colours);
+            std::copy(std::begin(state.carRequest.upgrades), std::end(state.carRequest.upgrades), tuned.upgrades);
+            Garage::DressWhenDriven(tuned);
             SKSE::log::info("player sync: the loaded save had San Andreas on the player, resuming{}",
                 state.carForNext ? std::format(" in a vehicle of model {}", state.carRequest.model) : std::string());
             TakeOver(a_player);
@@ -2436,6 +2444,8 @@ namespace AhShitRim::PlayerSync
             std::copy(std::begin(pose.vehicleColours), std::end(pose.vehicleColours), a_out.car.colours);
             std::copy(std::begin(pose.vehicleOffset), std::end(pose.vehicleOffset), a_out.car.offset);
             a_out.car.heading = pose.vehicleHeading;
+            a_out.car.paintJob = pose.paintJob;
+            std::copy(std::begin(pose.vehicleUpgrades), std::end(pose.vehicleUpgrades), a_out.car.upgrades);
         }
     }
 

@@ -30,7 +30,7 @@ namespace AhShitRim::Vehicles
     // Protocol::kSpawnAirborne): a plane comes AirSpawn::kHeight above CJ instead, facing where the camera
     // looks, gear up, engine on and fast enough to fly (protocol/cpp/air_spawn.h), with CJ warped in as its
     // pilot; anything but a plane comes as usual.
-    void Spawn(CPlayerPed* a_ped, int a_model, bool a_airborne = false);
+    CVehicle* Spawn(CPlayerPed* a_ped, int a_model, bool a_airborne = false);
 
     // A new handover or a re-anchor (a load door, fast travel): CJ out of any vehicle and every vehicle
     // removed, so fast travel in a car leaves the car behind.

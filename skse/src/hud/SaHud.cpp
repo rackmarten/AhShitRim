@@ -498,7 +498,7 @@ namespace AhShitRim::SaHud
                 return;
             }
             a_frame.Box(MenuWindow(a_frame.screen, state.menuRows.size()), kMenuWindow);
-            a_frame.Text(kMenuTitle, state.menuTitle, kMenuTitle.colour);
+            a_frame.Text(MenuTitle(state.values, a_frame.screen, state.menuTitle), state.menuTitle, kMenuTitle.colour);
             for (std::size_t i = 0; i < state.menuRows.size(); i++) {
                 const auto& row = state.menuRows[i];
                 const auto  colour = MenuRowColour(row.highlighted, row.available, row.owned);

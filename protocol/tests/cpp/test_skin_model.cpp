@@ -243,3 +243,26 @@ TEST_CASE("model ids never repeat, even many in one millisecond, and are never 0
     SkinModel::ModelIds later;
     CHECK(later.Next(2000) > seen.back());
 }
+
+TEST_CASE("a texture too big to send is halved, the biggest first, down to a size that is worth keeping")
+{
+    SkinModel::ModelIn model;
+    model.textures.push_back({ 128, 128, std::vector<std::uint8_t>(128 * 128 * 4, 10) });
+    model.textures.push_back({ 256, 128, std::vector<std::uint8_t>(256 * 128 * 4, 0) });
+    auto& big = model.textures[1].rgba;
+    big[0] = 100;            // the first four pixels' red: 100 and 200 above, 40 and 60 below
+    big[4] = 200;
+    big[256 * 4] = 40;
+    big[256 * 4 + 4] = 60;
+    REQUIRE(SkinModel::HalveBiggestTexture(model));
+    CHECK(model.textures[0].width == 128);
+    CHECK(model.textures[1].width == 128);
+    CHECK(model.textures[1].height == 64);
+    REQUIRE(model.textures[1].rgba.size() == 128 * 64 * 4);
+    CHECK(model.textures[1].rgba[0] == 100);
+    CHECK(model.textures[1].rgba[4] == 0);
+    REQUIRE(SkinModel::HalveBiggestTexture(model));
+    CHECK(model.textures[0].width == 64);
+    CHECK(model.textures[0].rgba[0] == 10);
+    CHECK_FALSE(SkinModel::HalveBiggestTexture(model));
+}

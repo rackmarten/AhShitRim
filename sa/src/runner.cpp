@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "car_hits.h"
+#include "characters.h"
 #include "chunk_world.h"
 #include "cj_body.h"
 #include "cj_busted.h"
@@ -357,6 +358,7 @@ namespace AhShitRim::Runner
                 pose.flags |= Protocol::kPlayerGettingInOut;
             }
             Audio::Fill(pose, Vehicles::Driven(a_ped));
+            CharacterModels::Fill(pose);
             GetLink().WritePlayer(pose);
         }
 
@@ -417,15 +419,19 @@ namespace AhShitRim::Runner
             if (state.haveSpawn && a_input.tuneCount != state.tuneCount && owned) {
                 if (a_input.tuneKind == Protocol::kWearItem || a_input.tuneKind == Protocol::kWearOff) {
                     Wardrobe::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);  // v42: CJ's clothes
+                } else if (a_input.tuneKind == Protocol::kWearSkin) {
+                    CharacterModels::Apply(a_input.tuneArg);  // v45: who he looks like
                 } else {
                     Tuning::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);
                 }
             }
             state.tuneCount = a_input.tuneCount;
+            Tuning::UpdateGarage(a_ped, owned);  // v45: vehicles out of CJ's garage
             Tuning::Update();
             if (owned) {
                 // Rebuilding CJ re-adds him to the world and idles him: not while he gets in or out, is Wasted or is arrested.
                 const bool busy = GettingInOrOut(a_ped) || state.wasted || (a_input.flags & Protocol::kInputBusted) != 0;
+                CharacterModels::Update(a_ped, busy);
                 Wardrobe::Update(a_ped, busy);
             }
             state.haveSpawn = true;
@@ -616,6 +622,7 @@ namespace AhShitRim::Runner
         }
         g_hasCollisionLoaded = Hook(kHasCollisionLoaded, &Yes);
         CjBody::Install();
+        CharacterModels::Install();
 
         // WinMain shows the window once RenderWare is up, right before its game loop starts: skip the
         // splashes and movies there. (plugin-sdk's initRwEvent is a void() event on a bool function

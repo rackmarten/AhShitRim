@@ -17,6 +17,14 @@ namespace AhShitRim::Tuning
     // anything but a car, in a wreck, or for a part the model has no place for.
     void Apply(CPlayerPed* a_ped, std::uint8_t a_kind, const std::uint8_t (&a_arg)[2]);
 
+    // A VehicleCommand message from Skyrim (v45), kept until UpdateGarage runs.
+    void Queue(const std::uint8_t* a_data, std::uint32_t a_size);
+
+    // Once a frame while San Andreas has the player: makes the vehicles asked for out of CJ's garage in front of him (as
+    // Vehicles::Spawn) with their colours, paint job and parts on, or dresses the one he drives (kVehicleDress: the car the save
+    // brought back). a_owned false drops what waits.
+    void UpdateGarage(CPlayerPed* a_ped, bool a_owned);
+
     // Once a frame: a colour or paint job stepped through (a key held on a colour row) builds the vehicle's model again once
     // the steps stop for a third of a second, not on every step; a part does at once.
     void Update();

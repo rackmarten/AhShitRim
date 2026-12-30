@@ -21,7 +21,9 @@
 #include "player/Arms.h"
 #include "player/Ground.h"
 #include "player/DebugMenu.h"
+#include "player/GarageSync.h"
 #include "player/WardrobeSync.h"
+#include "characters.h"
 #include "player/Headlights.h"
 #include "player/LockOn.h"
 #include "player/Missions.h"
@@ -36,6 +38,7 @@
 #include "passengers.h"
 #include "pose.h"
 #include "player/Riders.h"
+#include "player/Projectiles.h"
 #include "player/Vitals.h"
 #include "vehicle_hits.h"
 #include "vehicle_kinds.h"
@@ -2648,6 +2651,91 @@ namespace AhShitRim::TestKit
                         worn.emplace_back(entry);
                     }
                     return JsonObject{ { "worn", std::move(worn) }, { "catalogue", Wardrobe::Clothes().Size() } };
+                });
+
+            SkseTestKit::AddCommand("asr.garage", "",
+                "CJ's garage (v45, the \\ menu's): how many places are taken, and each taken one's number, model, colours, paint job (-1 none) and "
+                "upgrade parts; who CJ should look like (character, \"CJ\" himself) and who San Andreas has him as (looksLike)",
+                [](Call&) -> Json {
+                    JsonArray places;
+                    for (std::size_t i = 0; i < Garage::kPlaces; i++) {
+                        const auto& car = Garage::All().At(i);
+                        if (!car.model) {
+                            continue;
+                        }
+                        JsonArray parts;
+                        for (const auto part : car.upgrades) {
+                            if (part) {
+                                parts.emplace_back(static_cast<double>(part));
+                            }
+                        }
+                        places.emplace_back(JsonObject{ { "place", i + 1 }, { "model", car.model }, { "colour1", car.colours[0] }, { "colour2", car.colours[1] },
+                            { "paintJob", car.paintJob == Protocol::kTunePaintJobNone ? -1 : static_cast<int>(car.paintJob) }, { "upgrades", std::move(parts) } });
+                    }
+                    Protocol::PlayerState pose{};
+                    const bool            posed = LinkService::Get().ReadPlayer(pose);
+                    return JsonObject{ { "count", Garage::All().Count() }, { "places", std::move(places) }, { "character", Characters::LabelOf(Wardrobe::Character()) },
+                        { "looksLike", posed ? Json(Characters::LabelOf(pose.character == Protocol::kSkinCj ? Characters::kNobody : pose.character)) : Json() } };
+                });
+
+            SkseTestKit::AddTask("asr.burn", "[seconds]",
+                "Skyrim's fire (Flames, twice a second) on the player for seconds (3) while CJ has it: whether Skyrim's fire effect was on the "
+                "player (inSkyrim), whether San Andreas had CJ on fire at any time (burned), whether he sat in a vehicle at the end, and its health "
+                "then (1000 new)",
+                [](Call& a_call) -> Step {
+                    RequireCj();
+                    struct Run
+                    {
+                        double next = 0.0;
+                        bool   inSkyrim = false, burned = false;
+                    };
+                    const double seconds = a_call.Number("seconds", 3.0);
+                    a_call.DefaultTimeout(seconds * 2.0 + 20.0);
+                    return [seconds, run = std::make_shared<Run>()](Call& a_call) -> std::optional<Json> {
+                        auto* player = RE::PlayerCharacter::GetSingleton();
+                        if (a_call.Seconds() >= run->next && a_call.Seconds() < seconds) {
+                            run->next = a_call.Seconds() + 0.5;
+                            if (!Projectiles::DebugFire(player)) {
+                                throw Error("nobody near to cast it");
+                            }
+                        }
+                        run->inSkyrim = run->inSkyrim || Vitals::DebugBurning(player);
+                        Protocol::PlayerState pose{};
+                        const bool            posed = LinkService::Get().ReadPlayer(pose) && pose.handover == PlayerSync::DebugHandover();
+                        run->burned = run->burned || (posed && (pose.flags & Protocol::kPlayerOnFire) != 0);
+                        if (a_call.Seconds() < seconds + 1.0) {
+                            return std::nullopt;  // San Andreas's answer takes a few frames
+                        }
+                        const auto slot = DrivenSlot();
+                        return JsonObject{ { "inSkyrim", run->inSkyrim }, { "burned", run->burned }, { "inVehicle", slot.has_value() },
+                            { "carHealth", slot ? Json(g_seen[*slot].health) : Json() } };
+                    };
+                });
+
+            SkseTestKit::AddCommand("asr.arms", "",
+                "CJ's weapons as San Andreas reports them: the type in his hands (weapon, 0 fists), the types he carries and their rounds, in the same order",
+                [](Call&) -> Json {
+                    RequireCj();
+                    const auto pose = CjPose();
+                    if (!pose) {
+                        throw Error("no pose of CJ's yet");
+                    }
+                    JsonArray types, rounds;
+                    for (const auto& entry : pose->loadout) {
+                        if (entry.type) {
+                            types.emplace_back(static_cast<double>(entry.type));
+                            rounds.emplace_back(static_cast<double>(entry.ammo));
+                        }
+                    }
+                    return JsonObject{ { "weapon", pose->weaponType }, { "types", std::move(types) }, { "rounds", std::move(rounds) } };
+                });
+
+            SkseTestKit::AddCommand("asr.models", "",
+                "What Skyrim has built of San Andreas's models: how many (each homie draws a copy of his own), how many textures they use and their "
+                "pixels' bytes (copies share them)",
+                [](Call&) -> Json {
+                    const auto counts = ModelView::DebugCounts();
+                    return JsonObject{ { "models", counts.models }, { "textures", counts.textures }, { "bytes", counts.textureBytes } };
                 });
 
             SkseTestKit::AddTask("asr.give", "<weapon> [ammo=<n>]",

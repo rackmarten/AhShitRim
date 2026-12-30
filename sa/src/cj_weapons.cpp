@@ -246,6 +246,13 @@ namespace AhShitRim::CjWeapons
                     // At least a round, unless entries[0] names the weapon (v23: a swapped pickup whose rounds went into his gun).
                     GiveOne(a_ped, static_cast<eWeaponType>(type), command.entries[0].ammo || command.entries[0].type == type ? command.entries[0].ammo : 1);
                     EnsureLoadout(a_ped);
+                    // v45: chosen in the \ menu, so in his hands at once (his hands are on the wheel in a vehicle).
+                    if ((command.flags & Protocol::kWeaponCommandHold) != 0 && !a_ped->bInVehicle) {
+                        const auto slot = CWeaponInfo::GetWeaponInfo(static_cast<eWeaponType>(type), 1)->m_nSlot;
+                        if (slot < Protocol::kWeaponSlotCount && a_ped->m_aWeapons[slot].m_eWeaponType == static_cast<eWeaponType>(type)) {
+                            a_ped->SetCurrentWeapon(static_cast<int>(slot));
+                        }
+                    }
                     Log(std::format("weapons: weapon {} given", command.argument));
                 } else {
                     Log(std::format("weapons: weapon {} can't be given", command.argument));
