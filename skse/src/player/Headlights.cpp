@@ -91,7 +91,7 @@ namespace AhShitRim::Headlights
         }
 
         // The point light for one end of a vehicle, made the first time it burns (as the muzzle flash's), and kept among
-        // the renderer's lights (a load door drops them).
+        // the renderer's lights while it burns (SceneLights: out through a load screen).
         RE::NiPointLight* Ensure(std::uint32_t a_slot, int a_end)
         {
             auto& light = state.lights[a_slot][a_end];

@@ -81,6 +81,7 @@ add_executable(protocol_tests
     tests/cpp/test_wardrobe.cpp
     tests/cpp/test_garage.cpp
     tests/cpp/test_pixel_key.cpp
+    tests/cpp/test_light_hold.cpp
     tests/cpp/test_characters.cpp
     tests/cpp/test_menus.cpp
     tests/cpp/test_loot.cpp

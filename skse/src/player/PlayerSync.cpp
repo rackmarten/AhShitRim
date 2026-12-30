@@ -5,6 +5,7 @@
 #include "anchor.h"
 #include "audio/SaAudio.h"
 #include "body/ModelView.h"
+#include "body/SceneLights.h"
 #include "body.h"
 #include "camera.h"
 #include "cheats.h"
@@ -1583,6 +1584,7 @@ namespace AhShitRim::PlayerSync
                 }
                 state.linkUp = up;
                 state.linkSeen = state.linkSeen || up;
+                SceneLights::Frame();  // before Drive lights any
                 UpdatePad(a_player);  // before Drive publishes the input
                 if (state.owned && a_delta > 0.0f) {
                     Drive(a_player, a_delta);
@@ -2115,6 +2117,9 @@ namespace AhShitRim::PlayerSync
             RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
             {
                 bool pauses = false;
+                if (a_event && a_event->opening && a_event->menuName == RE::LoadingMenu::MENU_NAME) {
+                    SceneLights::OnLoadScreen();  // whoever has the player: the lights stay there, dark, after F10 too
+                }
                 if (state.owned && a_event) {
                     if (a_event->opening) {
                         Looting::OnMenuOpening(a_event->menuName.c_str());  // no inventory, barter or container menu as CJ
@@ -2304,6 +2309,7 @@ namespace AhShitRim::PlayerSync
 
     void OnGameLoad()
     {
+        SceneLights::OnLoadScreen();  // should the load come before its load screen
         state.wasThirdPerson = false;  // the loaded save has its own camera
         state.resumePending = false;
         GunRewards::OnGameLoad();
