@@ -124,7 +124,7 @@ namespace AhShitRim::MuzzleFlash
         debug.strength = strength;
         debug.at = a_feet + RE::NiPoint3(a_muzzle[0], a_muzzle[1], a_muzzle[2]);
         debug.model = flash.model;
-        if (EnsureLight() && SceneLights::Keep(state.pointLight.get())) {  // added back after a load door dropped it
+        if (EnsureLight() && SceneLights::Keep(state.pointLight.get())) {  // added back after a load screen took it out
             state.lit = true;
             auto* light = state.pointLight.get();
             if (auto* scene = Scene(); scene && light->parent != scene) {  // the player's 3D was rebuilt (a load door)

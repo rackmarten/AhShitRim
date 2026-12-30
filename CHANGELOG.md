@@ -68,6 +68,7 @@ Paint the Skyrim map green: the Grove Street crew takes Skyrim's turf and defend
 - Homies share one copy of their model's textures. Each used to have its own, so a high-resolution skin mod took its full size in memory once for every homie (reported on Discord).
 - A skin too big to send to Skyrim (a 2048 x 2048 texture) is scaled down until it fits. CJ or a homie wearing one wasn't drawn.
 - Handing the player to CJ with F10 right after loading a save CJ had been in, before the mod did it by itself, no longer makes CJ take the player again the next time F10 gives him back.
+- The lights of CJ's shots and of vehicles' lamps leave Skyrim's scene while a loading screen is up, and come back in the new place. A precaution: they used to stay there with the rooms of the place they were lit in, which crashed Skyrim at load doors in PerkeleRim. A test kit check for it (`scenarios/lights-cell-change.json`).
 
 ## [0.2.3] - 2026-12-22
 
