@@ -105,6 +105,9 @@ namespace AhShitRim::Police
     // Busted is running and the player can't act.
     bool IsBusted();
 
+    // Whether a_actor is one of the pursuit's: any hold's guard, or one of ours.
+    bool OfThePursuit(RE::Actor* a_actor);
+
     // CJ is being arrested: San Andreas gets kInputBusted.
     bool IsArrested();
 

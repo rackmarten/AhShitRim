@@ -515,6 +515,35 @@ namespace AhShitRim::Walk
         return out;
     }
 
+    // ---- Strolls ----
+    //
+    // One who stands about walks a few steps now and then, over ground he can walk to, and stands there till the next time.
+
+    inline constexpr float kStrollLeast = 2.5f * kMeter;   // a stroll is at least this long
+    inline constexpr float kStrollFar = 8.0f * kMeter;     // and never takes him further than this from where he was put
+    inline constexpr float kStrollWay = 14.0f * kMeter;    // with its bends
+    inline constexpr float kStrollApart = 1.5f * kMeter;   // he keeps this far from CJ and the others
+    inline constexpr float kStrollWaitLeast = 15.0f, kStrollWaitMost = 60.0f;  // seconds he stands between two
+
+    inline float StrollWait(float a_roll) { return kStrollWaitLeast + (kStrollWaitMost - kStrollWaitLeast) * std::clamp(a_roll, 0.0f, 1.0f); }
+
+    // How many of a_standing at one place are off on a stroll at once: a group doesn't walk off together.
+    constexpr int Strollers(int a_standing) { return a_standing <= 0 ? 0 : (a_standing + 3) / 4; }
+
+    // Where he goes from a_self: any roomy spot of the ground round a_home on its level, clear of a_others (where they stand or
+    // go). Nothing when there's none.
+    inline std::optional<Vec3> PickStroll(const std::vector<Spot>& a_ground, const Vec3& a_home, const Vec3& a_self, const std::vector<Vec3>& a_others, std::uint32_t a_seed)
+    {
+        std::vector<Vec3> fits;
+        for (const auto& spot : a_ground) {
+            if (spot.roomy && Flat(spot.at, a_home) <= kStrollFar && std::abs(spot.at.z - a_home.z) <= kStorey && Flat(spot.at, a_self) >= kStrollLeast &&
+                std::none_of(a_others.begin(), a_others.end(), [&](const Vec3& a_other) { return Flat(a_other, spot.at) < kStrollApart; })) {
+                fits.push_back(spot.at);
+            }
+        }
+        return fits.empty() ? std::nullopt : std::optional(fits[a_seed % fits.size()]);
+    }
+
     // When a homie on turf moves: he shoots from where he stands for a few seconds, goes to his next spot and shoots from
     // there. With nobody in sight he moves on sooner, with nobody about he takes his time, and he never turns his back on
     // someone who is on him.

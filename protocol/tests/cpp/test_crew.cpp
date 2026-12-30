@@ -381,3 +381,66 @@ TEST_CASE("crew: a puppet takes to the run at about 2.4 m/s and back to the walk
     }
     CHECK(seen == std::string(Scene::NameOf(M::Walk)) + " " + Scene::NameOf(M::Idle) + " ");
 }
+
+TEST_CASE("crew: the co-save record keeps the followers, the homie ids and whether GROVE4LIFE is on")
+{
+    Crew::Record record;
+    record.followers = { { Crew::kModels[0], 3, 0.5f }, { Crew::kModels[2], 22, 1.0f } };
+    record.ids = { 0xFF000812u, 0xFF000813u, 0xFF000900u };
+    record.immortal = true;
+    const auto bytes = Crew::WriteRecord(record);
+
+    Crew::Record back;
+    REQUIRE(Crew::ReadRecord(bytes.data(), bytes.size(), back));
+    REQUIRE(back.followers.size() == 2);
+    CHECK(back.followers[0].model == Crew::kModels[0]);
+    CHECK(back.followers[0].weapon == 3);
+    CHECK(back.followers[0].health == doctest::Approx(0.5f));
+    CHECK(back.followers[1].weapon == 22);
+    CHECK(back.ids == record.ids);
+    CHECK(back.immortal);
+
+    record.immortal = false;  // off again: off in the save
+    const auto off = Crew::WriteRecord(record);
+    REQUIRE(Crew::ReadRecord(off.data(), off.size(), back));
+    CHECK_FALSE(back.immortal);
+    CHECK(back.ids == record.ids);
+}
+
+TEST_CASE("crew: a record written before GROVE4LIFE has it off, and a cut one keeps what was read")
+{
+    Crew::Record record;
+    record.followers = { { Crew::kModels[1], 5, 0.75f } };
+    record.ids = { 0xFF000001u, 0xFF000002u };
+    record.immortal = true;
+    auto bytes = Crew::WriteRecord(record);
+
+    auto old = bytes;
+    old.pop_back();  // the flags byte is the last one: an old record has none
+    Crew::Record back;
+    REQUIRE(Crew::ReadRecord(old.data(), old.size(), back));
+    CHECK_FALSE(back.immortal);
+    CHECK(back.ids.size() == 2);
+    CHECK(back.followers.size() == 1);
+
+    auto cut = bytes;
+    cut.resize(cut.size() - 1 - 4 - 2);  // the flags, the last id and half the one before
+    REQUIRE(Crew::ReadRecord(cut.data(), cut.size(), back));
+    CHECK(back.ids.size() == 0);
+    CHECK_FALSE(back.immortal);
+
+    CHECK_FALSE(Crew::ReadRecord(bytes.data(), 6, back));  // the followers' part cut short
+    const std::uint8_t absurd[4] = { 200, 0, 0, 0 };
+    CHECK_FALSE(Crew::ReadRecord(absurd, 4, back));  // 200 followers
+}
+
+TEST_CASE("crew: a follower of a model that isn't the crew's is left out of the record")
+{
+    Crew::Record record;
+    record.followers = { { 9999, 1, 1.0f }, { Crew::kModels[0], 2, 1.0f } };
+    const auto bytes = Crew::WriteRecord(record);
+    Crew::Record back;
+    REQUIRE(Crew::ReadRecord(bytes.data(), bytes.size(), back));
+    REQUIRE(back.followers.size() == 1);
+    CHECK(back.followers[0].weapon == 2);
+}

@@ -20,6 +20,8 @@
 #include "player/Activation.h"
 #include "player/Arms.h"
 #include "player/Ground.h"
+#include "player/DebugMenu.h"
+#include "player/WardrobeSync.h"
 #include "player/Headlights.h"
 #include "player/LockOn.h"
 #include "player/Missions.h"
@@ -56,11 +58,14 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <regex>
 #include <vector>
 
 namespace AhShitRim::TestKit
@@ -77,6 +82,31 @@ namespace AhShitRim::TestKit
         bool g_cj = false;
         int  g_wait = 0;  // frames until the next try at the handover
         std::optional<std::uint32_t> g_spawned;  // the slot asr.spawn found last, for the asr.vehicle target
+
+        // San Andreas's log (scripts/AhShitRim.log beside its exe): the link's header names its process and the exe's
+        // folder is where the .asi writes it. Empty while San Andreas isn't attached or can't be asked.
+        std::filesystem::path SaLogPath()
+        {
+            const HANDLE mapping = ::OpenFileMappingW(FILE_MAP_READ, FALSE, Protocol::kMappingName);
+            if (!mapping) {
+                return {};
+            }
+            std::uint32_t pid = 0;
+            if (const void* view = ::MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(Protocol::LinkHeader))) {
+                pid = static_cast<const Protocol::LinkHeader*>(view)->peers[static_cast<std::uint32_t>(Protocol::Side::SanAndreas)].pid;
+                ::UnmapViewOfFile(view);
+            }
+            ::CloseHandle(mapping);
+            const HANDLE process = pid ? ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+            if (!process) {
+                return {};
+            }
+            wchar_t buffer[MAX_PATH * 2] = {};
+            DWORD   size = static_cast<DWORD>(std::size(buffer));
+            const bool ok = ::QueryFullProcessImageNameW(process, 0, buffer, &size) != 0;
+            ::CloseHandle(process);
+            return ok ? std::filesystem::path(buffer).parent_path() / "scripts" / "AhShitRim.log" : std::filesystem::path{};
+        }
 
         // A console command, on a_ref as if it were selected when given.
         void RunConsole(const std::string& a_command, RE::TESObjectREFR* a_ref = nullptr)
@@ -362,6 +392,9 @@ namespace AhShitRim::TestKit
             RE::NiPoint3 seatOff;
             RE::FormID   ref = 0;
             bool         follower = false;  // a Skyrim follower (no homie's upper body to set against CJ's: homie stays 0)
+            bool         posed = false;     // v43: a follower in San Andreas's passenger pose; then how far from its joints, metres
+            float        pelvisErr = 0.0f, handErr = 0.0f, footErr = 0.0f;  // the hips, the furthest hand, the furthest foot
+            float        torsoErr = 0.0f;  // degrees: its spine or shoulders off the pose's
         };
 
         constexpr std::uint32_t kPelvisBone = 2, kTorsoBone = 4;  // San Andreas's BONE_PELVIS, BONE_UPPERTORSO
@@ -462,6 +495,14 @@ namespace AhShitRim::TestKit
                 pelvisUp = m * modelUp(byNode);
                 pelvisAt = pelvis->world.translate;
                 out.follower = true;
+                float hips = 0.0f, hands[2]{}, feet[2]{}, torso = 0.0f;
+                if (Riders::DebugContactOf(riding.front(), hips, hands, feet, torso)) {
+                    out.torsoErr = torso;
+                    out.posed = true;
+                    out.pelvisErr = hips * Pose::kMetersPerUnit;
+                    out.handErr = (std::max)(hands[0], hands[1]) * Pose::kMetersPerUnit;
+                    out.footErr = (std::max)(feet[0], feet[1]) * Pose::kMetersPerUnit;
+                }
             }
             out.pelvis = lean(pelvisUp);
             out.pelvisDiff = std::atan2(pelvisUp.Dot(right), pelvisUp.Dot(up)) * kDegrees;
@@ -483,6 +524,8 @@ namespace AhShitRim::TestKit
             float        pelvisDiffMax = 0.0f, pelvisDiffSum = 0.0f, seatDistMax = 0.0f;
             int          diffFrames = 0;  // a homie's (a Skyrim follower's upper body isn't set against CJ's)
             RE::NiPoint3 seatLow, seatHigh;
+            int          posedFrames = 0;  // v43: a follower's frames in San Andreas's passenger pose, and its worst contacts
+            float        pelvisErrMax = 0.0f, handErrMax = 0.0f, footErrMax = 0.0f, torsoErrMax = 0.0f;
 
             void Add(const Lean& a_lean)
             {
@@ -502,6 +545,13 @@ namespace AhShitRim::TestKit
                 pelvisDiffMax = (std::max)(pelvisDiffMax, std::abs(a_lean.pelvisDiff));
                 pelvisDiffSum += std::abs(a_lean.pelvisDiff);
                 seatDistMax = (std::max)(seatDistMax, a_lean.seatOff.Length());
+                if (a_lean.posed) {
+                    posedFrames++;
+                    pelvisErrMax = (std::max)(pelvisErrMax, a_lean.pelvisErr);
+                    handErrMax = (std::max)(handErrMax, a_lean.handErr);
+                    footErrMax = (std::max)(footErrMax, a_lean.footErr);
+                    torsoErrMax = (std::max)(torsoErrMax, a_lean.torsoErr);
+                }
                 seatLow = RE::NiPoint3((std::min)(seatLow.x, a_lean.seatOff.x), (std::min)(seatLow.y, a_lean.seatOff.y), (std::min)(seatLow.z, a_lean.seatOff.z));
                 seatHigh = RE::NiPoint3((std::max)(seatHigh.x, a_lean.seatOff.x), (std::max)(seatHigh.y, a_lean.seatOff.y), (std::max)(seatHigh.z, a_lean.seatOff.z));
             }
@@ -518,6 +568,11 @@ namespace AhShitRim::TestKit
                 a_out.Set("pelvisDiffMean", Round(frames ? pelvisDiffSum / frames : 0.0f, 0.1));
                 a_out.Set("seatSpread", Round(frames ? (seatHigh - seatLow).Length() : 0.0f, 0.01));
                 a_out.Set("seatDistMax", Round(seatDistMax, 0.01));
+                a_out.Set("posedFrames", posedFrames);
+                a_out.Set("pelvisErrMax", Round(pelvisErrMax, 0.01));
+                a_out.Set("handErrMax", Round(handErrMax, 0.01));
+                a_out.Set("footErrMax", Round(footErrMax, 0.01));
+                a_out.Set("torsoErrMax", Round(torsoErrMax, 0.1));
             }
         };
 
@@ -1448,6 +1503,40 @@ namespace AhShitRim::TestKit
                     return JsonObject{ { "ref", SkseTestKit::FormId(hurt->GetFormID()) }, { "dead", hurt->IsDead() } };
                 });
 
+            SkseTestKit::AddCommand("asr.damage", "<amount> [ref=<ref>] [follower=<n>]",
+                "Takes amount off an actor's health (ref) as Skyrim's own damage does (DamageActorValue: no attacker, no hit), and answers with what "
+                "is left. follower=<n> takes it off the nth (from 0, lowest form id first) of CJ's crew following him",
+                [](Call& a_call) -> Json {
+                    RE::Actor* actor = nullptr;
+                    if (a_call.Has("follower")) {
+                        std::vector<RE::Actor*> crew;
+                        if (auto* processes = RE::ProcessLists::GetSingleton()) {
+                            for (auto& handle : processes->highActorHandles) {
+                                auto found = handle.get();
+                                if (found && Homies::IsHomie(found.get()) && found->IsPlayerTeammate() && !found->IsDead()) {
+                                    crew.push_back(found.get());
+                                }
+                            }
+                        }
+                        std::sort(crew.begin(), crew.end(), [](const RE::Actor* x, const RE::Actor* y) { return x->GetFormID() < y->GetFormID(); });
+                        const auto n = static_cast<std::size_t>(a_call.Number("follower"));
+                        if (n >= crew.size()) {
+                            throw Error(std::format("{} follow CJ: no follower {}", crew.size(), n));
+                        }
+                        actor = crew[n];
+                    } else {
+                        auto* ref = SkseTestKit::FindRef(a_call.Text("ref"));
+                        actor = ref ? ref->As<RE::Actor>() : nullptr;
+                    }
+                    if (!actor) {
+                        throw Error("ref is an actor");
+                    }
+                    auto* values = actor->AsActorValueOwner();
+                    values->DamageActorValue(RE::ActorValue::kHealth, static_cast<float>(a_call.Number("amount")));
+                    return JsonObject{ { "ref", SkseTestKit::FormId(actor->GetFormID()) }, { "health", Round(values->GetActorValue(RE::ActorValue::kHealth), 1.0) },
+                        { "dead", actor->IsDead() } };
+                });
+
             SkseTestKit::AddCommand("asr.stray", "[metres]",
                 "Puts CJ's first follower metres (70) behind the player, as a car ride or a sprint leaves one: the regroup should bring him "
                 "back near CJ, and he walks up. Answers with how far he was put",
@@ -1466,7 +1555,9 @@ namespace AhShitRim::TestKit
                 "is sampled (a follower's upper body isn't set against CJ's: homieLeanMax and diff stay 0): the "
                 "most each of CJ, the homie, his pelvis and the vehicle leaned, how far the homie's upper body was off CJ's (diff) and "
                 "his pelvis off the vehicle's roll (pelvisDiff), at most and on average, "
-                "how far his pelvis moved on the seat and the furthest it was from it (seatSpread, seatDistMax, metres). hold: the stick stays held after (a screenshot in the turn) till the next asr.ride",
+                "how far his pelvis moved on the seat and the furthest it was from it (seatSpread, seatDistMax, metres), and for a follower in "
+                "San Andreas's passenger pose its frames so (posedFrames) and how far its hips, hands and feet got from that pose's "
+                "(pelvisErrMax, handErrMax, footErrMax, metres; torsoErrMax, degrees). hold: the stick stays held after (a screenshot in the turn) till the next asr.ride",
                 [](Call& a_call) -> Step {
                     RequireCj();
                     const auto pose = CjPose();
@@ -1501,7 +1592,9 @@ namespace AhShitRim::TestKit
                 "(positive right): the vehicle by its seat's up (a bike's lean matrix, as it's drawn), CJ's and the homie's upper "
                 "bodies by the upper torso bone, the homie's pelvis by its bone's up (pelvisDiff: off the seat's), all across the "
                 "vehicle; diff: the homie's upper body off CJ's; where his pelvis bone sits in the seat's frame (seatRight, "
-                "seatForward, seatUp, seatDist), metres",
+                "seatForward, seatUp, seatDist), metres; posed: a follower in San Andreas's passenger pose, and how far its hips, "
+                "furthest hand and furthest foot are from that pose's (pelvisErr, handErr, footErr, metres) and its spine or shoulders "
+                "(torsoErr, degrees)",
                 [](Call&) -> Json {
                     RequireCj();
                     const auto lean = LeanNow();
@@ -1513,7 +1606,38 @@ namespace AhShitRim::TestKit
                         { "diff", lean->follower ? Json() : Json(Round(std::abs(lean->homie - lean->cj), 0.1)) }, { "pelvis", Round(lean->pelvis, 0.1) },
                         { "pelvisDiff", Round(std::abs(lean->pelvisDiff), 0.1) }, { "seatRight", Round(lean->seatOff.x, 0.01) },
                         { "seatForward", Round(lean->seatOff.y, 0.01) }, { "seatUp", Round(lean->seatOff.z, 0.01) },
-                        { "seatDist", Round(lean->seatOff.Length(), 0.01) }, { "follower", lean->follower }, { "ref", SkseTestKit::FormId(lean->ref) } };
+                        { "seatDist", Round(lean->seatOff.Length(), 0.01) }, { "follower", lean->follower }, { "posed", lean->posed },
+                        { "pelvisErr", Round(lean->pelvisErr, 0.01) }, { "handErr", Round(lean->handErr, 0.01) }, { "footErr", Round(lean->footErr, 0.01) },
+                        { "torsoErr", Round(lean->torsoErr, 0.1) }, { "ref", SkseTestKit::FormId(lean->ref) } };
+                });
+
+            SkseTestKit::AddCommand("asr.backup", "[most=<n>]",
+                "The homies who come when CJ fights on Grove Street's turf: how many help now (helping), hang about after (after), the calls so far "
+                "(calls), whether one is on (out), who fights CJ (people, and anything else but small animals; animals, the small ones), whether he stands on green ground (ours) and how many homies ride with him (riding). most= sets how "
+                "many come at the most ([Crew] BackupHomies; 0 for nobody) and forgets the rest between calls and the count",
+                [](Call& a_call) -> Json {
+                    if (a_call.Has("most")) {
+                        Homies::DebugBackupMost(static_cast<int>(a_call.Number("most", 3.0)));
+                    }
+                    const auto now = Homies::DebugBackupNow();
+                    int        riding = 0;
+                    if (auto* lists = RE::ProcessLists::GetSingleton()) {
+                        for (auto& handle : lists->highActorHandles) {
+                            const auto actor = handle.get();
+                            riding += actor && Homies::IsHomie(actor.get()) && Homies::DebugProbeOf(actor.get()).rides ? 1 : 0;
+                        }
+                    }
+                    return JsonObject{ { "helping", now.helping }, { "after", now.after }, { "calls", now.calls }, { "out", now.out }, { "people", now.people },
+                        { "animals", now.animals }, { "ours", now.ours }, { "riding", riding }, { "following", Homies::DebugCount(true) }, { "about", Homies::DebugCount(false) },
+                        { "help", SaHud::DebugHelp() } };
+                });
+
+            SkseTestKit::AddCommand("asr.stroll", "",
+                "Every homie standing about is due a stroll now (one in four of a group at a time sets off); answers with who strolls and how many did",
+                [](Call&) -> Json {
+                    Homies::DebugStrollNow();
+                    const auto feet = Homies::DebugFeetNow();
+                    return JsonObject{ { "strolling", feet.strolling }, { "strolls", feet.strolls }, { "about", Homies::DebugCount(false) } };
                 });
 
             SkseTestKit::AddCommand("asr.crewstats", "[reset=<bool>]",
@@ -1532,7 +1656,7 @@ namespace AhShitRim::TestKit
                         { "gearStripped", stats.gearStripped }, { "drawnFrames", stats.drawnFrames }, { "fistsFrames", stats.fistsFrames },
                         { "unwaited", stats.unwaited }, { "shots", stats.shots }, { "hits", stats.hits },
                         { "hitShare", stats.shots ? Round(static_cast<double>(stats.hits) / stats.shots, 0.01) : 0.0 }, { "targetedDead", dead }, { "targeted", std::move(targeted) }, { "following", Homies::DebugCount(true) },
-                        { "about", Homies::DebugCount(false) } };
+                        { "about", Homies::DebugCount(false) }, { "immortal", Homies::Immortal() } };
                 });
 
             SkseTestKit::AddCommand("asr.crewleft", "[metres=<m>] [make=<bool>]",
@@ -2033,6 +2157,44 @@ namespace AhShitRim::TestKit
                     };
                 });
 
+            SkseTestKit::AddCommand("asr.salog", "[lines] [match=<regex>]",
+                "The last lines (default 20) of San Andreas's AhShitRim.log, only those matching when match= is given, as the kit's log does for Skyrim's; "
+                "for what only San Andreas says (the line CJ has said: 'scenes: CJ shouts (...), bank 700 sound 63')",
+                [](Call& a_call) -> Json {
+                    const auto path = SaLogPath();
+                    if (path.empty()) {
+                        throw Error("San Andreas isn't attached to the link: no log to read");
+                    }
+                    std::ifstream in(path, std::ios::binary);
+                    if (!in) {
+                        throw Error(std::format("can't read {}", path.string()));
+                    }
+                    std::vector<std::string> lines;
+                    for (std::string line; std::getline(in, line);) {
+                        if (!line.empty() && line.back() == '\r') {
+                            line.pop_back();
+                        }
+                        lines.push_back(std::move(line));
+                    }
+                    const auto count = static_cast<std::size_t>((std::max)(1.0, a_call.Number("lines", 20.0)));
+                    std::optional<std::regex> pattern;
+                    if (a_call.Has("match")) {
+                        try {
+                            pattern = std::regex(a_call.Text("match"), std::regex::ECMAScript);
+                        } catch (const std::regex_error& e) {
+                            throw Error(std::format("bad match regex: {}", e.what()));
+                        }
+                    }
+                    JsonArray out;
+                    for (auto it = lines.rbegin(); it != lines.rend() && out.size() < count; ++it) {
+                        if (!pattern || std::regex_search(*it, *pattern)) {
+                            out.emplace_back(*it);
+                        }
+                    }
+                    std::ranges::reverse(out);
+                    return JsonObject{ { "file", path.string() }, { "lines", Json(std::move(out)) } };
+                });
+
             SkseTestKit::AddCommand("asr.equipshout", "<form>",
                 "Equips a shout the player knows (its form id, hex) as its power, as the favourites menu does; the console has no command for it",
                 [](Call& a_call) -> Json {
@@ -2413,6 +2575,81 @@ namespace AhShitRim::TestKit
                     };
                 });
 
+            SkseTestKit::AddCommand("asr.tune", "<what> <value> [which=<1|2>]",
+                "Tunes the vehicle CJ drives as the \\ menu does (v41): what is colour <0..125> [which=1|2], paintjob <n|none>, on <part id> and off <part id> "
+                "(San Andreas upgrade model ids, 1000 to 1193). Answers with the upgrades and paint job San Andreas reports now",
+                [](Call& a_call) -> Json {
+                    RequireCj();
+                    const auto what = a_call.Text("what");
+                    const auto value = a_call.Text("value");
+                    const auto number = [&] { return static_cast<unsigned>(std::stoul(value, nullptr, 0)); };
+                    if (what == "colour") {
+                        PlayerSync::RequestTune(Protocol::kTuneColour, static_cast<std::uint8_t>(number()), a_call.Number("which", 1.0) == 2.0 ? 1 : 0);
+                    } else if (what == "paintjob") {
+                        PlayerSync::RequestTune(Protocol::kTunePaintJob, value == "none" ? Protocol::kTunePaintJobNone : static_cast<std::uint8_t>(number()));
+                    } else if (what == "on" || what == "off") {
+                        const auto part = number();
+                        PlayerSync::RequestTune(what == "on" ? Protocol::kTunePartOn : Protocol::kTunePartOff, static_cast<std::uint8_t>(part & 0xFF),
+                            static_cast<std::uint8_t>(part >> 8));
+                    } else {
+                        throw Error("asr.tune colour, paintjob, on or off");
+                    }
+                    return JsonObject{ { "asked", what + " " + value } };
+                });
+
+            SkseTestKit::AddCommand("asr.tuning", "",
+                "The tuning San Andreas reports for the vehicle CJ drives (v41): its colours, the upgrade parts it wears (San Andreas model ids), its "
+                "paint job (-1 none) and how many paint jobs its model has",
+                [](Call&) -> Json {
+                    RequireCj();
+                    const auto pose = CjPose();
+                    if (!pose || (pose->flags & Protocol::kPlayerInVehicle) == 0) {
+                        return JsonObject{ { "driving", false } };
+                    }
+                    JsonArray upgrades;
+                    for (const auto part : pose->vehicleUpgrades) {
+                        if (part) {
+                            upgrades.emplace_back(static_cast<double>(part));
+                        }
+                    }
+                    return JsonObject{ { "driving", true }, { "model", pose->vehicleModel }, { "colour1", pose->vehicleColours[0] }, { "colour2", pose->vehicleColours[1] },
+                        { "upgrades", std::move(upgrades) }, { "paintJob", pose->paintJob == Protocol::kTunePaintJobNone ? -1 : static_cast<int>(pose->paintJob) },
+                        { "paintJobs", pose->paintJobs & Protocol::kPaintJobsCount },
+                        { "hydraulics", (pose->paintJobs & Protocol::kPaintJobsHydraulics) != 0 } };
+                });
+
+            SkseTestKit::AddCommand("asr.menu", "[goto=<row>] [index=<n>]",
+                "The \\ menu as it shows now: whether it is open, its page's title, each row (the highlighted one with a '>', a greyed one in brackets) and "
+                "the help box's reason for the highlighted row if it can't be used. goto puts the highlight on the row of that name first (index: the nth "
+                "row from 0), as a player scrolling to it would",
+                [](Call& a_call) -> Json {
+                    const auto row = a_call.Text("goto", "");
+                    if (!row.empty() || a_call.Number("index", -1.0) >= 0.0) {
+                        if (!DebugMenu::DebugSelect(row, static_cast<std::size_t>((std::max)(0.0, a_call.Number("index", 0.0))))) {
+                            throw Error("the menu isn't open, or has no such row");
+                        }
+                    }
+                    const auto view = DebugMenu::DebugShow();
+                    JsonArray  rows;
+                    for (const auto& row : view.rows) {
+                        rows.emplace_back(row);
+                    }
+                    return JsonObject{ { "open", view.open }, { "title", view.title }, { "rows", std::move(rows) }, { "selected", view.selected },
+                        { "depth", view.depth }, { "why", view.help } };
+                });
+
+            SkseTestKit::AddCommand("asr.outfit", "",
+                "What CJ wears over the clothes San Andreas starts him in (v42, the \\ menu's wardrobe), as Skyrim keeps it for the co-save: each as "
+                "\"<clothes part> <texture name>\" (part 0 torso, 1 hair, 2 legs, 3 shoes, 13 chains, 14 watches, 15 glasses, 16 hats), and how many "
+                "clothes the install's shops list",
+                [](Call&) -> Json {
+                    JsonArray worn;
+                    for (const auto& entry : Wardrobe::DebugOutfit()) {
+                        worn.emplace_back(entry);
+                    }
+                    return JsonObject{ { "worn", std::move(worn) }, { "catalogue", Wardrobe::Clothes().Size() } };
+                });
+
             SkseTestKit::AddTask("asr.give", "<weapon> [ammo=<n>]",
                 "Gives CJ a weapon by San Andreas's weapon type (22 pistol, 25 shotgun, 31 M4...) with ammo rounds (default 500); answers with "
                 "his loadout once San Andreas has the gift",
@@ -2600,6 +2837,13 @@ namespace AhShitRim::TestKit
                     auto* const dialogue = prefs ? prefs->GetSetting("bDialogueSubtitles:Interface") : nullptr;
                     return JsonObject{ { "on", SkyrimMessages::Restyled() }, { "generalSubtitles", general && general->GetBool() },
                         { "dialogueSubtitles", dialogue && dialogue->GetBool() } };
+                });
+
+            SkseTestKit::AddCommand("asr.cleo", "[on=<bool>]",
+                "[Experimental] CleoScripts: whether San Andreas runs the player's CLEO scripts while CJ has the player; on= sets it until the "
+                "game closes. Answers it as it is now",
+                [](Call& a_call) -> Json {
+                    return JsonObject{ { "on", PlayerSync::DebugCleoScripts(a_call.Has("on") ? (a_call.Flag("on") ? 1 : 0) : -1) } };
                 });
 
             SkseTestKit::AddCommand("asr.rename", "<ref> <name...>",
@@ -3747,7 +3991,8 @@ namespace AhShitRim::TestKit
                         each.emplace_back(line);
                     }
                     out["feet"] = JsonObject{ { "each", std::move(each) }, { "apart", Round(feet.apart) }, { "walking", feet.walking }, { "walks", feet.walks }, { "arrived", feet.arrived },
-                        { "atPost", feet.atPost } };
+                        { "atPost", feet.atPost }, { "strolling", feet.strolling }, { "strolls", feet.strolls },
+                        { "lastStroll", Round(feet.lastStroll) } };
                     out["help"] = SaHud::DebugHelp();
                     out["daysPassed"] = calendar ? Json(calendar->GetDaysPassed()) : Json(nullptr);
                     return out;

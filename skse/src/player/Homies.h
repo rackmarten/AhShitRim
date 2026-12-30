@@ -19,6 +19,8 @@
 //    never fight Skyrim's way:
 //    their target is picked here (the nearest enemy of the player's in sight and in range), and they fire San Andreas's
 //    guns at it in bursts; the bullets come back as shots with them as the shooter (Shots),
+//  - a fight of CJ's on Grove Street's turf brings a few more running to help (backup.h), who hang about after it and go,
+//  - those standing about walk a few steps now and then (Walk::PickStroll),
 //  - CJ's own hits on them have no aggressor and no crime (Shots::Hurt), so they never turn on him,
 //  - a load door or fast travel, F10 out and back, and a loaded save make the followers again behind CJ (the ASCR
 //    co-save record keeps them; the actors of an earlier session left in a save are taken out once it has settled).
@@ -51,6 +53,18 @@ namespace AhShitRim::Homies
     bool        IsHomie(const RE::TESObjectREFR* a_ref);
     RE::Actor*  ActorOf(std::uint32_t a_slot);
 
+    // Whether a_ref is one who came to help CJ in a fight on Grove Street's turf (protocol/cpp/backup.h): he follows CJ till it's
+    // over, but isn't of the crew: he takes no place in it, doesn't ride with CJ and doesn't come along when CJ travels.
+    bool IsBackup(const RE::TESObjectREFR* a_ref);
+
+    // The \ menu's Homies page. On: the crew is on in the ini. CrewCount: those following CJ or on their way to. CallHere: a_count
+    // more homies come to CJ and follow him, whatever his Thane titles, up to San Andreas's 7; 0 for the whole crew, those of it
+    // who are far off or in another cell made again at CJ. SendHome: the crew goes.
+    bool On();
+    int  CrewCount();
+    void CallHere(RE::PlayerCharacter* a_player, int a_count);
+    void SendHome();
+
     // The living homie nearest a_at of those standing about; null with none. CJ's followers aren't among them: their AI is on
     // and Skyrim's fights with them are called off every frame, which nobody is to be sent into on purpose.
     RE::Actor* Nearest(const RE::NiPoint3& a_at);
@@ -59,6 +73,9 @@ namespace AhShitRim::Homies
     // on or off. Nothing until the first read after a load (ForgetThanes).
     std::optional<std::uint16_t> Thanes();
     void                         ForgetThanes();
+    // GROVE4LIFE: whether the homies (the crew and the ones standing about) can't die. Kept in the co-save record.
+    void SetImmortal(bool a_on);
+    bool Immortal();
 
     // How much of the damage CJ's shot would do a homie's does ([Crew] DamageFactor), on top of the difficulty's.
     float DamageFactor();
@@ -93,9 +110,23 @@ namespace AhShitRim::Homies
         int   walks = 0;      // begun since the game started, and how many got there (the rest had someone on them)
         int   arrived = 0;
         int   atPost = 0;     // stand where they do with nothing on
+        int   strolling = 0;  // off on a stroll now, wherever they stand about, and how many strolls there were
+        int   strolls = 0;
+        float lastStroll = 0.0f;  // metres the last one took someone
         std::vector<std::string> each;  // where each is, how far he has to go and how far his post is
     };
     DebugFeet DebugFeetNow();
+    void       DebugStrollNow();  // everyone standing about is due a stroll now
+    // Who came to help: following CJ in the fight, hanging about after it, and the calls so far.
+    struct DebugBackup
+    {
+        int  helping = 0, after = 0, calls = 0;
+        bool out = false;
+        int  people = 0, animals = 0;  // who fights CJ
+        bool ours = false;             // CJ is on green ground
+    };
+    DebugBackup DebugBackupNow();
+    void       DebugBackupMost(int a_most);  // [Crew] BackupHomies from now on, 0 for nobody; the next call may come at once
     RE::Actor* DebugFollower();
     // The ridecrew scenario: every follower.
     std::vector<RE::Actor*> DebugFollowers();

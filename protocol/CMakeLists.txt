@@ -32,6 +32,7 @@ add_executable(protocol_tests
     tests/cpp/test_vehicle_kinds.cpp
     tests/cpp/test_parachute.cpp
     tests/cpp/test_ini_text.cpp
+    tests/cpp/test_cleo_scripts.cpp
     tests/cpp/test_input.cpp
     tests/cpp/test_look_sensitivity.cpp
     tests/cpp/test_pad.cpp
@@ -75,6 +76,9 @@ add_executable(protocol_tests
     tests/cpp/test_mercy.cpp
     tests/cpp/test_revive.cpp
     tests/cpp/test_shop.cpp
+    tests/cpp/test_tuning.cpp
+    tests/cpp/test_debug_menu.cpp
+    tests/cpp/test_wardrobe.cpp
     tests/cpp/test_menus.cpp
     tests/cpp/test_loot.cpp
     tests/cpp/test_rewards.cpp
@@ -84,6 +88,8 @@ add_executable(protocol_tests
     tests/cpp/test_hud_sounds.cpp
     tests/cpp/test_help_queue.cpp
     tests/cpp/test_walk.cpp
+    tests/cpp/test_backup.cpp
+    tests/cpp/test_idles.cpp
     tests/cpp/test_hud_messages.cpp
     tests/cpp/test_hud_names.cpp
     tests/cpp/test_sa_letters.cpp
@@ -104,6 +110,7 @@ add_executable(protocol_tests
     tests/cpp/test_turf.cpp
     tests/cpp/test_territory_map.cpp
     tests/cpp/test_passengers.cpp
+    tests/cpp/test_seat_pose.cpp
     tests/cpp/test_car_exit.cpp
     tests/cpp/test_get_in.cpp
     tests/cpp/test_vehicle_hits.cpp

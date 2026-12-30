@@ -6,6 +6,7 @@
 #include "hud/SaHud.h"
 #include "link/LinkService.h"
 #include "mercy.h"
+#include "player/Homies.h"
 #include "player/Police.h"
 #include "player/Vitals.h"
 #include "vehicle_kinds.h"
@@ -189,6 +190,7 @@ namespace AhShitRim::CheatCodes
             }
             auto*      player = RE::PlayerCharacter::GetSingleton();
             const bool on = a_cheat.kind == Kind::NoMercy      ? !state.mercy.On() :
+                            a_cheat.kind == Kind::GroveLife    ? !Homies::Immortal() :  // the crew's co-save record keeps it
                             a_cheat.kind == Kind::Hydraulics   ? !a_world.hydraulics() :  // the car CJ is in has them: off it
                             Toggles(a_cheat.kind)              ? state.on.Flip(a_cheat) :
                                                                  true;
@@ -215,6 +217,7 @@ namespace AhShitRim::CheatCodes
                 }
                 break;
             case Kind::NoMercy: SetMercy(on); break;
+            case Kind::GroveLife: Homies::SetImmortal(on); break;
             case Kind::Wanted: Police::CheatStars(a_cheat.argument); break;
             default: break;
             }

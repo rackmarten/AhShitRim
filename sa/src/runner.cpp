@@ -5,6 +5,7 @@
 #include "chunk_world.h"
 #include "cj_body.h"
 #include "cj_busted.h"
+#include "cleo_run.h"
 #include "cj_cheats.h"
 #include "cj_gear.h"
 #include "cj_pickups.h"
@@ -13,16 +14,21 @@
 #include "cj_shots.h"
 #include "cj_weapons.h"
 #include "crew_puppets.h"
+#include "seat_puppet.h"
 #include "ground.h"
 #include "input.h"
 #include "log.h"
 #include "model_sender.h"
 #include "pose.h"
 #include "scenes.h"
+#include "tuning.h"
+#include "wardrobe.h"
 #include "vitals.h"
 #include "vehicle_kinds.h"
 #include "vehicles.h"
 #include "window.h"
+
+#include "cleo_scripts.h"
 
 #include <plugin.h>
 
@@ -118,10 +124,12 @@ namespace AhShitRim::Runner
             double        mouseY = 0.0;
             bool          haveSpawn = false;  // spawnCount was read once: a change after that is a request
             std::uint16_t spawnCount = 0;
+            std::uint8_t  tuneCount = 0;  // v41: the same for a tuning request
             bool          carPending = false;  // a loaded save's car waits for the ground
             Vehicles::Restoration car;
             int           carReadyFrames = 0;
             bool          wasted = false;
+            bool          cleoSwitch = false;  // the last input had kInputCleoScripts ([Experimental] CleoScripts in Skyrim's ini)
             Protocol::InputState lastInput{};  // the last one read, for a frame whose read failed
             std::uint32_t frame = 0;
 
@@ -233,10 +241,17 @@ namespace AhShitRim::Runner
 
         // The mission script never runs. CGame::Initialise runs it once to create the player (and
         // then processes the camera, which needs him), so CJ is created here instead.
+        // Experimental, off unless Skyrim's ini says so ([Experimental] CleoScripts, the input's kInputCleoScripts):
+        // the player's own CLEO scripts run from here, never the game's main or mission script.
         void __cdecl ScriptsProcessHook()
         {
             if (!FindPlayerPed(0)) {
                 Log(CreateCj() ? "runner: CJ created in place of the mission script" : "runner: could not create CJ");
+                return;
+            }
+            CleoRun::OnSwitch(state.cleoSwitch);  // logs the change only; a pause or Wasted forgets nothing
+            if (CleoScripts::ShouldRun(state.cleoSwitch, state.owned, state.paused, state.wasted)) {
+                CleoRun::RunFrame();
             }
         }
 
@@ -336,6 +351,7 @@ namespace AhShitRim::Runner
             auto pose = Pose::ToPlayerState(sa, ++state.frame, state.handover);
             if (vehicle) {
                 pose.flags |= Protocol::kPlayerInVehicle;
+                Tuning::Fill(const_cast<CVehicle*>(vehicle), pose);
             }
             if (GettingInOrOut(a_ped)) {
                 pose.flags |= Protocol::kPlayerGettingInOut;
@@ -361,6 +377,7 @@ namespace AhShitRim::Runner
                 Log(paused ? "runner: a Skyrim menu pauses the game" : "runner: unpaused");
             }
             state.wasted = owned && (a_input.flags & Protocol::kInputWasted) != 0;
+            state.cleoSwitch = (a_input.flags & Protocol::kInputCleoScripts) != 0;
             Vitals::SetWasted(a_ped, state.wasted, state.wasted && (a_input.flags & Protocol::kInputWastedCamera) != 0);
             CjBusted::Set(a_ped, owned && (a_input.flags & Protocol::kInputBusted) != 0);  // v22
             Vehicles::SetSky(a_input.sky, a_input.minuteOfDay);  // v36: the vehicles' lights
@@ -396,6 +413,21 @@ namespace AhShitRim::Runner
                 }
             }
             state.spawnCount = a_input.spawnCount;
+            // A tuning request (v41): the first value read only seeds the count, as the spawn's does.
+            if (state.haveSpawn && a_input.tuneCount != state.tuneCount && owned) {
+                if (a_input.tuneKind == Protocol::kWearItem || a_input.tuneKind == Protocol::kWearOff) {
+                    Wardrobe::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);  // v42: CJ's clothes
+                } else {
+                    Tuning::Apply(a_ped, a_input.tuneKind, a_input.tuneArg);
+                }
+            }
+            state.tuneCount = a_input.tuneCount;
+            Tuning::Update();
+            if (owned) {
+                // Rebuilding CJ re-adds him to the world and idles him: not while he gets in or out, is Wasted or is arrested.
+                const bool busy = GettingInOrOut(a_ped) || state.wasted || (a_input.flags & Protocol::kInputBusted) != 0;
+                Wardrobe::Update(a_ped, busy);
+            }
             state.haveSpawn = true;
             Audio::OnInput(a_input, Audio::HasRadio(Vehicles::Driven(a_ped)));
             const bool following = Scenes::OnInput(a_ped, a_input, owned);
@@ -464,6 +496,7 @@ namespace AhShitRim::Runner
                 input = {};  // link down: Skyrim has the player back, nothing is paused
                 input.handover = state.handover;
                 input.spawnCount = state.spawnCount;
+                input.tuneCount = state.tuneCount;
                 input.radioNext = state.lastInput.radioNext;  // the wheel's counts stand, so a link coming back isn't a flood of steps
                 input.radioPrev = state.lastInput.radioPrev;
                 if (ped) {
@@ -516,6 +549,7 @@ namespace AhShitRim::Runner
             CjGear::Update(ped, state.owned && !state.wasted && !Scenes::Following(), state.spawn, kSpawnLift, state.handover, state.frame);
             CjWeapons::Update(ped, state.spawn, kSpawnLift, state.handover, state.frame);
             CrewPuppets::Update(ped, state.spawn, kSpawnLift, state.handover, state.frame, state.owned && !state.wasted);  // v39: the Grove Street crew
+            SeatPuppet::Update(ped, state.handover, state.frame, state.owned && !state.wasted);  // v43: the passengers' pose
             CjProjectiles::Update(ped, state.owned);
             CjPickups::Update(ped, state.owned);
             ModelSender::Pump();

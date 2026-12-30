@@ -9,6 +9,7 @@
 #include "player/Police.h"
 #include "player/Respawns.h"
 #include "player/Turf.h"
+#include "player/WardrobeSync.h"
 #include "wanted.h"
 
 namespace AhShitRim::SaveState
@@ -30,6 +31,7 @@ namespace AhShitRim::SaveState
             Police::Save(a_intfc);      // the wanted level, another
             Respawns::Save(a_intfc);    // the dead waiting to come back, another
             Homies::Save(a_intfc);      // v39: the crew, another
+            Wardrobe::Save(a_intfc);    // v42: CJ's clothes, another
             Turf::Save(a_intfc);        // the zones Grove Street holds, another
             Cosave::Record record;
             PlayerSync::Snapshot(record);
@@ -48,7 +50,7 @@ namespace AhShitRim::SaveState
             std::uint32_t type = 0, version = 0, length = 0;
             while (a_intfc->GetNextRecordInfo(type, version, length)) {
                 if (type != Cosave::kRecordType && type != Mercy::kRecordType && type != Wanted::kRecordType && type != Revive::kRecordType &&
-                    type != Homies::kRecordType && type != Turf::kRecordType) {
+                    type != Homies::kRecordType && type != Wardrobe::kRecordType && type != Turf::kRecordType) {
                     continue;
                 }
                 std::vector<std::uint8_t> bytes(length);
@@ -66,6 +68,10 @@ namespace AhShitRim::SaveState
                 }
                 if (type == Homies::kRecordType) {
                     Homies::Load(version, bytes.data(), bytes.size());
+                    continue;
+                }
+                if (type == Wardrobe::kRecordType) {
+                    Wardrobe::Load(version, bytes.data(), bytes.size());
                     continue;
                 }
                 if (type == Turf::kRecordType) {
@@ -101,6 +107,7 @@ namespace AhShitRim::SaveState
             Police::Revert();
             Respawns::Revert();
             Homies::Revert();
+            Wardrobe::Revert();
             Turf::Revert();
         }
     }

@@ -9,6 +9,7 @@
 
 #include <plugin.h>
 
+#include "cleo_run.h"
 #include "log.h"
 #include "runner.h"
 #include "window.h"
@@ -78,6 +79,9 @@ namespace
     LONG WINAPI OnCrash(EXCEPTION_POINTERS* a_info)
     {
         static std::atomic<bool> logged{ false };
+        if (AhShitRim::CleoRun::InScript()) {
+            return EXCEPTION_CONTINUE_SEARCH;  // a CLEO script's fault is caught and logged by the runner, not a crash
+        }
         if (logged.exchange(true)) {
             return EXCEPTION_CONTINUE_SEARCH;
         }

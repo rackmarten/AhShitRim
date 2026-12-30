@@ -63,6 +63,9 @@ namespace AhShitRim::Turf
     // counter-attack is on (it blinks). Any thread.
     std::vector<Square> Squares();
 
+    // Whether a_actor stands on green ground in Tamriel or a city's own worldspace (they share its map).
+    bool Ours(const RE::Actor* a_actor);
+
     // The place under attack: where its map marker is in Tamriel and its name, for a destination blip on the radar and the
     // map. Nothing while no attack is on. Any thread.
     struct UnderAttack
