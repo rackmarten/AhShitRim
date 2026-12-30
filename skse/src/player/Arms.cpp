@@ -33,7 +33,13 @@ namespace AhShitRim::Arms
             std::uint16_t      lastShots = 0;
             bool               haveShots = false;
             unsigned           nextHand = 0;
-            std::vector<std::pair<std::uint8_t, std::uint32_t>> gifts;  // weapons and rounds bought or earned, for San Andreas once it shows the loadout
+            struct Gift
+            {
+                std::uint8_t  type = 0;
+                std::uint32_t rounds = 0;
+                bool          hold = false;
+            };
+            std::vector<Gift> gifts;  // weapons and rounds bought, earned or picked in the menu, for San Andreas once it shows the loadout
             struct Drawn
             {
                 bool                on = false;
@@ -120,8 +126,9 @@ namespace AhShitRim::Arms
         while (up && !state.pending && !state.settling && !state.gifts.empty()) {
             Protocol::WeaponCommand command{};
             command.kind = static_cast<std::uint32_t>(Protocol::WeaponCommandKind::GiveWeapon);
-            command.argument = state.gifts.front().first;
-            command.entries[0].ammo = state.gifts.front().second;
+            command.argument = state.gifts.front().type;
+            command.entries[0].ammo = state.gifts.front().rounds;
+            command.flags = state.gifts.front().hold ? Protocol::kWeaponCommandHold : std::uint16_t{ 0 };
             if (!Send(command)) {
                 break;
             }
@@ -142,7 +149,7 @@ namespace AhShitRim::Arms
                 // San Andreas's "skill increased", as a help box: a level up since the save was loaded.
                 const int level = Weapons::SkillLevel(i, state.known.skills[i]);
                 if (state.haveLevels && level > state.levels[i]) {
-                    SaHud::ShowHelp(std::format("{} skill: {}", Weapons::kSkillNames[i], Weapons::SkillLevelName(level)));
+                    SaHud::ShowHelp(std::format("{} skill: {}", Weapons::kSkillNames[i], Weapons::SkillLevelName(level)), 6.0f, HudHelp::Kind::News);
                     SKSE::log::info("arms: CJ's {} skill is {} now ({})", Weapons::kSkillNames[i], Weapons::SkillLevelName(level), state.known.skills[i]);
                 }
                 state.levels[i] = level;
@@ -154,13 +161,13 @@ namespace AhShitRim::Arms
 
     bool DebugKeyEnabled() { return state.debugKey; }
 
-    void Give(std::uint8_t a_type, std::uint32_t a_rounds)
+    void Give(std::uint8_t a_type, std::uint32_t a_rounds, bool a_hold)
     {
         if (!Weapons::Carried(a_type)) {
             return;
         }
         if (LinkService::Get().IsUp()) {
-            state.gifts.emplace_back(a_type, a_rounds);
+            state.gifts.push_back({ a_type, a_rounds, a_hold });
             return;
         }
         // No San Andreas to give it to: into the loadout the save holds and sends it once the link is up.

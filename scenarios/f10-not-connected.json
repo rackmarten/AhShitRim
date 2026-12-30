@@ -1,0 +1,21 @@
+// F10 never fails silently: with San Andreas not running, F10 (sent through Skyrim's own input, asr.key) opens a
+// message box that says what's wrong and how to start both games, instead of doing nothing. Needs a session with
+// Skyrim alone:
+//   scripts/skytest.ps1 session -NoPartner
+//   scripts/skytest.ps1 run scenarios/f10-not-connected.json
+// The message is logged as well, and the player stays Skyrim's throughout. A shot of the box.
+{
+  "name": "f10-not-connected",
+  "steps": [
+    { "label": "Skyrim has the player, San Andreas isn't there", "cmd": "asr.pose", "expect": ["cj == false", "menus.length == 0"] },
+    { "label": "F10", "cmd": "asr.key", "keys": "dik:0x44", "frames": 4, "close": false },
+    { "label": "a message box opens", "cmd": "wait", "until": "menus contains MessageBoxMenu", "for": "asr.pose", "timeout": 5 },
+    { "label": "and the log has what it says", "cmd": "log", "lines": 1, "match": "F10 pressed with San Andreas not connecte[d]",
+      "expect": ["lines.length == 1", "lines.0 contains isn't running, or AhShitRim isn't loaded in it", "lines.0 contains Start AhShitRim.bat", "lines.0 contains docs/INSTALL.md"] },
+    { "cmd": "wait", "seconds": 1 },
+    { "cmd": "screenshot", "name": "f10-not-connected", "hud": true },
+    { "label": "Ok", "cmd": "asr.answer", "button": "Ok" },
+    { "label": "the box closed", "cmd": "wait", "until": "menus.length == 0", "for": "asr.pose", "timeout": 5 },
+    { "label": "still Skyrim's player", "cmd": "asr.pose", "expect": "cj == false" }
+  ]
+}

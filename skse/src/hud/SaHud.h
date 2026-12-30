@@ -9,6 +9,8 @@
 // on their gold, counting up and down to it as San Andreas's does, wanted stars once there is a wanted level), San Andreas's radar
 // bottom left (#900: protocol/cpp/radar.h, RadarScene), and Skyrim's compass, attribute bars and crosshair hidden (the compass stays
 // with [Hud] Compass=1). The text styles below show whenever something asks for them.
+#include "help_queue.h"
+#include "hud/Overlay.h"
 #include "hud_sounds.h"
 
 namespace AhShitRim::Protocol
@@ -47,8 +49,10 @@ namespace AhShitRim::SaHud
     void ShowZoneName(std::string a_name);
     void ShowBigMessage(BigMessage a_message, float a_seconds = 4.0f);  // "wasted" and "busted" under the fade, "mission passed!" over it
     void HideBigMessage();
-    void ShowHelp(std::string a_text, float a_seconds = 6.0f);      // the box top left, with San Andreas's beep when it starts showing
+    // The box top left, with San Andreas's beep as it starts showing. A reply shows at once, news and notices wait their turn (HudHelp::Queue).
+    void ShowHelp(std::string a_text, float a_seconds = 6.0f, HudHelp::Kind a_kind = HudHelp::Kind::Reply);
     std::string DebugHelp();  // the test kit: the help box's text while it shows, else empty
+    bool HelpShowing();  // a help message is up, so ShowPrompt's text isn't
     void ShowPrompt(std::string a_text);  // the help box while no help shows, as long as it's called every frame ("E: Open Breezehome")
     void ShowSubtitle(std::string a_text, float a_seconds = 4.0f);  // bottom centre
     void HoldSubtitle(std::string a_text);  // the subtitles, as long as it's called every frame with the line (Skyrim's subtitles, a scene's lines)
@@ -70,6 +74,8 @@ namespace AhShitRim::SaHud
         bool        highlighted = false;
         bool        available = true;  // dark grey when not (too dear, or full)
         bool        owned = false;     // green: more of what CJ has
+        bool          hasSwatch = false;  // a box of this colour left of the price column (the \ menu's colour rows)
+        std::uint8_t  swatch[3] = {};
     };
     void ShowMenu(std::string a_title, std::vector<MenuRow> a_rows);
     void ClearText();                             // every text style, the fade and the bars off
@@ -81,4 +87,13 @@ namespace AhShitRim::SaHud
         float       zoneAlpha = 0.0f, vehicleAlpha = 0.0f, helpAlpha = 0.0f;
     };
     DebugText DebugTexts();
+
+    // The radar's map as the overlay has it (its texture, and the world's left, top, right and bottom edges in Skyrim
+    // units); false when no radar-map.png was read.
+    bool RadarMap(std::uint32_t& a_texture, float& a_left, float& a_top, float& a_right, float& a_bottom);
+
+    // Adds the territory map's text about a square (HudLayout::kMapTitle, kMapLine) on a dark box, as shapes to draw with
+    // Overlay::DrawNow. At the top of the screen instead of the bottom with a_top
+    // (the cursor is where the text would be). Nothing before San Andreas's fonts are read. Main thread.
+    void MapCaption(const std::string& a_title, const std::string& a_line, bool a_top, std::vector<Overlay::Shape>& a_out);
 }

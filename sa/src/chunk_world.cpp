@@ -10,6 +10,7 @@
 #include "ground.h"
 #include "log.h"
 #include "position_guard.h"
+#include "tuning.h"
 #include "vehicles.h"
 
 #include <plugin.h>
@@ -473,6 +474,8 @@ namespace AhShitRim::ChunkWorld
                 CjCheats::Queue(a_data, a_size);
             } else if (a_type == Protocol::MessageType::PickupCommand) {
                 CjPickups::Queue(a_data, a_size);
+            } else if (a_type == Protocol::MessageType::VehicleCommand) {
+                Tuning::Queue(a_data, a_size);
             } else if (a_type == Protocol::MessageType::FrontendSound) {
                 Audio::PlayFrontend(a_data, a_size);
             }

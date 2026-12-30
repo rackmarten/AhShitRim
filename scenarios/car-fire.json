@@ -1,0 +1,23 @@
+// Skyrim's fire on CJ (a dragon's breath, a spell, a trap): on foot San Andreas sets him alight, in a vehicle it
+// doesn't. He would scream at the wheel, and San Andreas drops a car whose driver burns to 75 health of 1000. The fire
+// here is Flames cast on the player, which the car doesn't take (scenarios/hits.json has what it does take).
+{
+  "name": "car-fire",
+  "steps": [
+    { "label": "to Riverwood", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "Skyrim's player healthy", "cmd": "console", "command": "player.restoreav health 10000" },
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "CJ takes it there", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "CJ in a new Sandking", "cmd": "asr.spawn", "model": 495, "in": true, "expect": ["driven == true", "health > 900"] },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "in the car he doesn't burn, nor does the car", "cmd": "asr.burn", "seconds": 4,
+      "expect": ["inSkyrim == true", "burned == false", "inVehicle == true", "carHealth > 900"] },
+    { "cmd": "wait", "seconds": 3 },
+    { "label": "Skyrim takes the player again", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "CJ on foot", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "on foot he burns", "cmd": "asr.burn", "seconds": 2, "expect": ["inSkyrim == true", "burned == true", "inVehicle == false"] },
+    { "cmd": "wait", "seconds": 8 },
+    { "label": "healthy again", "cmd": "console", "command": "player.restoreav health 10000" }
+  ]
+}

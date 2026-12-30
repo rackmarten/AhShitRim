@@ -8,16 +8,19 @@
 #include "hud_names.h"
 #include "img.h"
 #include "link/LinkService.h"
+#include "player/Turf.h"
 #include "loot.h"
 #include "melee.h"
 #include "txd.h"
 #include "lock_marker.h"
 #include "radar.h"
+#include "territory_map.h"
 #include "explosives.h"
 #include "vehicle_kinds.h"
 #include "weapons.h"
 
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -126,7 +129,7 @@ namespace AhShitRim::SaHud
             const TextStyle* bigStyle = &kBigMessage;
             std::string      bigWhite;  // a white line under it ("respect +"), "" for none
             bool             bigUnderFade = false;  // "wasted" and "busted" go black with the picture
-            Timed            help;
+            HudHelp::Queue   help;
             Timed            prompt{ {}, 0.0f, 0.0f, 0.15f, 0.25f };  // what E activates, in the help box while no help shows
             Timed            subtitle{ {}, 0.0f, 0.0f, 0.0f, 0.0f };  // San Andreas shows and drops its subtitles at once, no fades
             Timed            radio;
@@ -319,6 +322,18 @@ namespace AhShitRim::SaHud
             for (const auto& quad : Radar::Fill(screen, view, mapped ? radar.mapBounds : Radar::MapBounds{})) {
                 a_frame.Shape(mapped ? radar.map : Overlay::kWhite, quad, mapped ? Colour{ 255, 255, 255, 255 } : scene.mapped ? Radar::kNoMap : Radar::kDark);
             }
+            // The gangs' turf over the map, as San Andreas's gang overlay: only Tamriel has zones.
+            if (scene.mapped && radar.mapWorld == Turf::kTamriel) {
+                const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                for (const auto& squares : { Turf::Rivals(), Turf::Squares() }) {
+                    for (const auto& square : squares) {
+                        const auto at = TerritoryMap::Painted(square);
+                        for (const auto& polygon : Radar::AreaOnRadar(screen, view, at.left, at.bottom, at.right, at.top, TerritoryMap::ColourOf(square, seconds))) {
+                            a_frame.Fill(polygon);
+                        }
+                    }
+                }
+            }
             DrawQuarters(a_frame, radar.disc, Radar::Disc(screen), Packed(kBlack));
 
             const auto sprite = [&](std::uint32_t a_texture, Radar::Vec2 a_at) {
@@ -485,12 +500,19 @@ namespace AhShitRim::SaHud
                 return;
             }
             a_frame.Box(MenuWindow(a_frame.screen, state.menuRows.size()), kMenuWindow);
-            a_frame.Text(kMenuTitle, state.menuTitle, kMenuTitle.colour);
+            a_frame.Text(MenuTitle(state.values, a_frame.screen, state.menuTitle), state.menuTitle, kMenuTitle.colour);
             for (std::size_t i = 0; i < state.menuRows.size(); i++) {
                 const auto& row = state.menuRows[i];
                 const auto  colour = MenuRowColour(row.highlighted, row.available, row.owned);
                 a_frame.Text(HudLayout::MenuRow(i, false), row.name, colour);
                 a_frame.Text(HudLayout::MenuRow(i, true), row.price, colour);
+                if (row.hasSwatch) {
+                    // The colour itself in a small box, just left of the value, with a dark edge so a black one shows.
+                    const float x = kMenuX + 10.0f + kMenuNameWidth + kMenuPriceWidth - 52.0f;
+                    const float y = kMenuY + kMenuFirstRow + kMenuRowHeight * static_cast<float>(i) + 1.0f;
+                    a_frame.Box(Box(a_frame.screen, x - 1.0f, y - 1.0f, 18.0f, 12.0f, Edge::Start, Edge::Start), Colour{ 0, 0, 0, 255 });
+                    a_frame.Box(Box(a_frame.screen, x, y, 16.0f, 10.0f, Edge::Start, Edge::Start), Colour{ row.swatch[0], row.swatch[1], row.swatch[2], 255 });
+                }
             }
         }
 
@@ -506,8 +528,8 @@ namespace AhShitRim::SaHud
                 a_frame.Box(bottom, kBlack);
             }
             if (const float alpha = state.help.Alpha(); alpha > 0.0f) {
-                a_frame.Box(HelpBox(state.values, a_frame.screen, state.help.text), WithAlpha(kHelpBox, alpha));
-                a_frame.Text(kHelp, state.help.text, WithAlpha(kHelp.colour, alpha));
+                a_frame.Box(HelpBox(state.values, a_frame.screen, state.help.Text()), WithAlpha(kHelpBox, alpha));
+                a_frame.Text(kHelp, state.help.Text(), WithAlpha(kHelp.colour, alpha));
             } else if (const float shown = state.prompt.Alpha(); shown > 0.0f) {
                 a_frame.Box(HelpBox(state.values, a_frame.screen, state.prompt.text), WithAlpha(kHelpBox, shown));
                 a_frame.Text(kHelp, state.prompt.text, WithAlpha(kHelp.colour, shown));
@@ -760,8 +782,11 @@ namespace AhShitRim::SaHud
         if (!a_menu) {
             state.markClock += std::clamp(a_delta, 0.0f, 0.25f);
         }
-        for (auto* timed : { &state.missionTitle, &state.big, &state.help, &state.prompt, &state.subtitle, &state.radio }) {
+        for (auto* timed : { &state.missionTitle, &state.big, &state.prompt, &state.subtitle, &state.radio }) {
             timed->Tick(a_delta);
+        }
+        if (state.help.Tick(a_delta)) {
+            PlayHudSound(HudSounds::Sound::DisplayInfo);
         }
         state.drawRadio = a_owned && !a_menu;
         TickFade(a_delta);
@@ -852,6 +877,57 @@ namespace AhShitRim::SaHud
 
     void ShowZoneName(std::string a_name) { state.names.SetZone(std::move(a_name)); }
 
+    bool RadarMap(std::uint32_t& a_texture, float& a_left, float& a_top, float& a_right, float& a_bottom)
+    {
+        const auto& radar = state.radar;
+        a_texture = radar.map;
+        a_left = radar.mapBounds.left;
+        a_top = radar.mapBounds.top;
+        a_right = radar.mapBounds.right;
+        a_bottom = radar.mapBounds.bottom;
+        return radar.map != 0;
+    }
+
+    void MapCaption(const std::string& a_title, const std::string& a_line, bool a_top, std::vector<Overlay::Shape>& a_out)
+    {
+        Frame frame;
+        float width = 0.0f, height = 0.0f;
+        if (a_title.empty() || !state.values[0].loaded || !Overlay::ScreenSize(width, height)) {
+            return;
+        }
+        frame.screen = ScreenOf(width, height);
+        // The title moves up a row for each row of the line past its first; at the top both hang from there instead.
+        auto        title = kMapTitle, text = kMapLine;
+        const auto  line = Place(state.values, frame.screen, text, a_line);
+        const float more = HudFont::LineHeight(line.params) / frame.screen.unitY * static_cast<float>((std::max)(line.lines, 1) - 1);
+        if (a_top) {
+            title.edgeY = text.edgeY = Edge::Start;
+            title.y = kMapTopTitle;
+            text.y = kMapTopTitle + kMapLine.y - kMapTitle.y + more;
+        } else {
+            title.y -= more;
+        }
+        frame.Text(title, a_title, title.colour);
+        frame.Text(text, a_line, text.colour);
+        if (frame.quads.empty()) {
+            return;
+        }
+        Rect box{ width, height, 0.0f, 0.0f };
+        for (const auto& quad : frame.quads) {
+            box = { (std::min)(box.x0, quad.x0), (std::min)(box.y0, quad.y0), (std::max)(box.x1, quad.x1), (std::max)(box.y1, quad.y1) };
+        }
+        const float padX = kHelpPadding * frame.screen.unitX, padY = kHelpPadding * frame.screen.unitY;
+        box = { box.x0 - padX, box.y0 - padY, box.x1 + padX, box.y1 + padY };
+        const auto add = [&](std::uint32_t a_texture, const Rect& a_at, const Rect& a_uv, std::uint32_t a_colour) {
+            a_out.push_back({ a_texture, { { a_at.x0, a_at.y0, a_uv.x0, a_uv.y0 }, { a_at.x1, a_at.y0, a_uv.x1, a_uv.y0 }, { a_at.x1, a_at.y1, a_uv.x1, a_uv.y1 }, { a_at.x0, a_at.y1, a_uv.x0, a_uv.y1 } },
+                a_colour });
+        };
+        add(Overlay::kWhite, box, {}, Packed(kHelpBox));
+        for (const auto& quad : frame.quads) {
+            add(quad.texture, { quad.x0, quad.y0, quad.x1, quad.y1 }, { quad.u0, quad.v0, quad.u1, quad.v1 }, quad.colour);
+        }
+    }
+
     DebugText DebugTexts()
     {
         const auto phase = [](HudNames::Phase a_phase) -> std::string {
@@ -867,7 +943,7 @@ namespace AhShitRim::SaHud
         const auto& zone = state.names.Zone();
         const auto& vehicle = state.names.Vehicle();
         const float help = state.help.Alpha();
-        return { zone.printed, phase(zone.phase), vehicle.printed, phase(vehicle.phase), help > 0.0f ? state.help.text : std::string{}, zone.alpha,
+        return { zone.printed, phase(zone.phase), vehicle.printed, phase(vehicle.phase), help > 0.0f ? state.help.Text() : std::string{}, zone.alpha,
             vehicle.alpha, help };
     }
 
@@ -889,16 +965,18 @@ namespace AhShitRim::SaHud
 
     void HideBigMessage() { state.big.hold = 0.0f; }
 
-    void ShowHelp(std::string a_text, float a_seconds)
+    void ShowHelp(std::string a_text, float a_seconds, HudHelp::Kind a_kind)
     {
         // The one already up starts over too, with its beep (HudSounds::HelpBeeps): every caller shows it once per event.
-        if (HudSounds::HelpBeeps(a_text)) {
+        const bool beeps = HudSounds::HelpBeeps(a_text);
+        if (state.help.Add({ std::move(a_text), a_seconds, a_kind }) && beeps) {
             PlayHudSound(HudSounds::Sound::DisplayInfo);
         }
-        state.help.Show(std::move(a_text), a_seconds);
     }
 
-    std::string DebugHelp() { return state.help.hold > 0.0f ? state.help.text : std::string(); }
+    bool HelpShowing() { return state.help.Showing(); }
+
+    std::string DebugHelp() { return state.help.Showing() ? state.help.Text() : std::string(); }
 
     void PlayHudSound(HudSounds::Sound a_sound)
     {
@@ -973,9 +1051,10 @@ namespace AhShitRim::SaHud
 
     void ClearText()
     {
-        for (auto* timed : { &state.missionTitle, &state.big, &state.help, &state.prompt, &state.subtitle, &state.radio }) {
+        for (auto* timed : { &state.missionTitle, &state.big, &state.prompt, &state.subtitle, &state.radio }) {
             timed->hold = 0.0f;
         }
+        state.help.Clear();
         FadeTo(0.0f, 0.0f);
         state.letterboxOn = false;
         state.names.Clear();

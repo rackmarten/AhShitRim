@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 #include <vector>
 
@@ -32,6 +33,105 @@ namespace AhShitRim::Crew
     inline constexpr std::array<std::uint16_t, 3> kModels = { 105, 106, 107 };
     inline constexpr std::uint16_t ModelFor(std::uint32_t a_roll) { return kModels[a_roll % kModels.size()]; }
 
+    // ---- The co-save record (ASCR) ----
+    //
+    // The followers to make again behind CJ, every homie actor the game has about (taken out once a loaded game settles),
+    // and GROVE4LIFE: whether the homies can't die. Layout: the follower count (u32), each follower (model u16, weapon u8,
+    // a pad byte, health share f32), the id count (u32), each id (u32), then one byte of flags. A record without the flags
+    // byte (written before GROVE4LIFE) has them all off.
+
+    inline constexpr std::uint8_t kFlagImmortal = 0x1;  // GROVE4LIFE is on
+
+    struct Remembered
+    {
+        std::uint16_t model = 0;
+        std::uint8_t  weapon = 0;
+        float         health = 1.0f;
+    };
+
+    struct Record
+    {
+        std::vector<Remembered>   followers;
+        std::vector<std::uint32_t> ids;
+        bool                      immortal = false;
+    };
+
+    inline std::vector<std::uint8_t> WriteRecord(const Record& a_record)
+    {
+        std::vector<std::uint8_t> bytes;
+        const auto                put = [&](const void* a_p, std::size_t a_n) {
+            const auto* p = static_cast<const std::uint8_t*>(a_p);
+            bytes.insert(bytes.end(), p, p + a_n);
+        };
+        const auto followerCount = static_cast<std::uint32_t>(a_record.followers.size());
+        put(&followerCount, 4);
+        for (const auto& f : a_record.followers) {
+            const std::uint8_t pad = 0;
+            put(&f.model, 2);
+            put(&f.weapon, 1);
+            put(&pad, 1);
+            put(&f.health, 4);
+        }
+        const auto idCount = static_cast<std::uint32_t>(a_record.ids.size());
+        put(&idCount, 4);
+        for (const auto id : a_record.ids) {
+            put(&id, 4);
+        }
+        const std::uint8_t flags = a_record.immortal ? kFlagImmortal : 0;
+        put(&flags, 1);
+        return bytes;
+    }
+
+    // False when the followers' part is cut short or absurd (what was read stays in a_record, followers whose model isn't a
+    // crew model left out). Ids cut short keep the ones read; the flags are off without their byte.
+    inline bool ReadRecord(const std::uint8_t* a_data, std::size_t a_size, Record& a_record)
+    {
+        a_record = {};
+        std::size_t at = 0;
+        const auto  get = [&](void* a_p, std::size_t a_n) {
+            if (at + a_n > a_size) {
+                return false;
+            }
+            std::memcpy(a_p, a_data + at, a_n);
+            at += a_n;
+            return true;
+        };
+        std::uint32_t count = 0;
+        if (!get(&count, 4) || count > 64) {
+            return false;
+        }
+        for (std::uint32_t i = 0; i < count; i++) {
+            Remembered   r;
+            std::uint8_t pad = 0;
+            if (!get(&r.model, 2) || !get(&r.weapon, 1) || !get(&pad, 1) || !get(&r.health, 4)) {
+                return false;
+            }
+            if (std::find(kModels.begin(), kModels.end(), r.model) != kModels.end()) {
+                a_record.followers.push_back(r);
+            }
+        }
+        std::uint32_t ids = 0;
+        if (get(&ids, 4) && ids <= 4096) {
+            for (std::uint32_t i = 0; i < ids; i++) {
+                std::uint32_t id = 0;
+                if (!get(&id, 4)) {
+                    return true;
+                }
+                a_record.ids.push_back(id);
+            }
+            std::uint8_t flags = 0;
+            if (get(&flags, 1)) {
+                a_record.immortal = (flags & kFlagImmortal) != 0;
+            }
+        }
+        return true;
+    }
+
+    // GROVE4LIFE: the health pool a homie gets while it's on, so that no single hit (a giant's club) takes him from full
+    // to dead between two frames, and what he's given back each frame (Homies::Update undoes Skyrim's damage as BAGUVIX
+    // does for the player).
+    inline constexpr float kImmortalHealth = 100000.0f;
+
     // The name Skyrim shows for one (his health bar when CJ aims at him), instead of his soldier's.
     inline constexpr std::string_view kHomieName = "Grove Street Homie";
 
@@ -39,6 +139,13 @@ namespace AhShitRim::Crew
 
     // San Andreas's player group holds 7 followers (CPedGroupMembership: 8 members, the leader the last).
     inline constexpr int kFollowerMax = 7;
+
+    // How many more the \ menu can call: the group's places, and San Andreas plays kCrewMax homies in all (one more would be
+    // there unseen). a_crew follow or are on their way, a_about homies are about, a_coming more are to be made.
+    inline constexpr int CallRoom(int a_crew, int a_about, int a_coming)
+    {
+        return std::clamp((std::min)(kFollowerMax - a_crew, static_cast<int>(Protocol::kCrewMax) - a_about - a_coming), 0, kFollowerMax);
+    }
 
     // San Andreas's respect table (CStats::FindMaxNumberOfGroupMembers: 0, 2, 3, 4, 5, 6, 7), Skyrim's Thane titles
     // its steps: one title leads 2, six or more lead 7.
@@ -419,7 +526,7 @@ namespace AhShitRim::Crew
         return a_lineOfSight && a_distanceMeters <= RangeOf(a_weapon);
     }
 
-    // Whom the followers shoot: only one already fighting CJ, the crew or the player (its combat target one of them)
+    // Whom the homies shoot: only one already fighting CJ, the crew or the player (its combat target one of them)
     // and standing its ground. That's a bandit or a wolf that comes for them, or anyone CJ attacked first (it fights
     // back), never a passive or neutral one: Skyrim reads a Thalmor patrol walking by as hostile to the player, and
     // the operator's homies opened fire on one from the bike before CJ did. Not one fleeing either (Skyrim's deer

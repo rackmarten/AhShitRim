@@ -85,7 +85,9 @@ TEST_CASE("cheats: the table")
         CAPTURE(std::string(cheat.code));
         CHECK(cheat.code.size() >= (cheat.sa == SaCheat::None ? Typist::kShortestOurs : Typist::kShortest));
         CHECK(cheat.code.size() <= Typist::kLength);
-        CHECK(std::all_of(cheat.code.begin(), cheat.code.end(), [](char c) { return c >= 'A' && c <= 'Z'; }));
+        // San Andreas's codes are letters (its keys are of letters); ours may have the top row's digits too (GROVE4LIFE).
+        CHECK(std::all_of(cheat.code.begin(), cheat.code.end(),
+            [&](char c) { return (c >= 'A' && c <= 'Z') || (cheat.sa == SaCheat::None && c >= '0' && c <= '9'); }));
         CHECK(keys.insert(CodeKey(cheat.code)).second);  // no two share a key
         if (cheat.sa == SaCheat::None) {
             CHECK(cheat.code.size() >= Typist::kShortestOurs);
@@ -106,6 +108,9 @@ TEST_CASE("cheats: the table")
                                               cheat.kind == Kind::Respray || cheat.kind == Kind::Hydraulics));
     }
     CHECK(Row("NOMERCY").kind == Kind::NoMercy);
+    CHECK(Row("GROVE4LIFE").kind == Kind::GroveLife);
+    CHECK(Row("GROVE4LIFE").sa == SaCheat::None);
+    CHECK_FALSE(ToSanAndreas(Kind::GroveLife));  // Skyrim's half alone: San Andreas never hears of it
     CHECK(Row("OSRBLHH").kind == Kind::Wanted);
     CHECK(Row("LJSPQK").argument == 2);
     CHECK(Row("ASNAEB").argument == 0);
@@ -121,6 +126,7 @@ TEST_CASE("cheats: the table")
     CHECK(Toggles(Kind::SaToggle));
     CHECK(Toggles(Kind::Invincible));
     CHECK(Toggles(Kind::NoMercy));
+    CHECK(Toggles(Kind::GroveLife));  // typed again it goes off
     CHECK_FALSE(Toggles(Kind::Health));
     CHECK_FALSE(Toggles(Kind::Spawn));
 }
@@ -175,6 +181,9 @@ TEST_CASE("cheats: typing completes a cheat on its last letter")
     CHECK(TypeAll(typist, "18HOLES") == &Row("RZHSUEW"));  // the top row's digits count for San Andreas's keys too
     CHECK(TypeAll(typist, "CHITTYCHITTYBANGBANG") == &Row("RIPAZHA"));
     CHECK(TypeAll(typist, "NOMERCY") == &Row("NOMERCY"));
+    CHECK(TypeAll(typist, "GROVE4LIFE") == &Row("GROVE4LIFE"));  // ours, by its letters: the 4 is the top row's digit
+    CHECK(TypeAll(typist, "WWGROVE4LIFE") == &Row("GROVE4LIFE"));
+    CHECK(TypeAll(typist, "GROVELIFE") == nullptr);  // without its digit it is nothing
     CHECK(TypeAll(typist, "IAVENJQ") == &Row("IAVENJQ"));
     CHECK(TypeAll(typist, "STINGLIKEABEE") == &Row("IAVENJQ"));
     CHECK(TypeAll(typist, "BSXSGGC") == &Row("BSXSGGC"));

@@ -29,7 +29,8 @@ namespace AhShitRim::Arms
 
     // A weapon CJ bought or earned (#830), a_rounds with it (or only the rounds, for one he has): given on top of
     // San Andreas's loadout once it has the one it was sent, or kept in the saved loadout while the link is down.
-    void Give(std::uint8_t a_type, std::uint32_t a_rounds);
+    // a_hold: on foot he takes it in his hands at once (the \ menu).
+    void Give(std::uint8_t a_type, std::uint32_t a_rounds, bool a_hold = false);
 
     // CJ's weapons as Skyrim last saw them (San Andreas's, or the save's until it has them).
     const Protocol::WeaponEntry (&Loadout())[Protocol::kWeaponSlotCount];

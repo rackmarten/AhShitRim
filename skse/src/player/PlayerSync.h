@@ -53,6 +53,7 @@ namespace AhShitRim::PlayerSync
 
     // The load test (debug): whether San Andreas has the player, F10's toggle, and a cheat typed as its letters.
     bool          DebugOwned();
+    bool          DebugCleoScripts(int a_set);  // the test kit (asr.cleo): 1 or 0 sets [Experimental] CleoScripts until the game closes, -1 only reads it
     const char*   DebugControl();   // the test kit: who moves the player (Scene::NameOf: CJ, scripted, seated, dashing)
     std::uint32_t DebugHandover();  // the test kit: the current handover (InputState.handover), to match San Andreas's answers to it
     // The test kit: where vehicle slot a_slot was drawn last (its position, Skyrim world units), its heading (radians, Skyrim's:
@@ -115,6 +116,13 @@ namespace AhShitRim::PlayerSync
     // The hit test (debug, v31): San Andreas takes the player (again, if it had it), with CJ in a new vehicle of model a_model
     // where it stands.
     void TakeOverInVehicle(std::uint16_t a_model);
+
+    // The \ menu's vehicle: asks San Andreas for model a_model in front of CJ, a plane flying (a_airborne), as typing its name does.
+    // Why it can't, or nothing.
+    std::string MenuSpawn(std::uint16_t a_model, bool a_airborne);
+
+    // Asks San Andreas to tune the vehicle CJ drives (Protocol::kTune*, v41): the \ menu's and the test kit's way.
+    void RequestTune(std::uint8_t a_kind, std::uint8_t a_arg0, std::uint8_t a_arg1 = 0);
 
     // The test kit (debug): asks San Andreas for a vehicle of model a_model in front of CJ, as typing its name does. Why
     // it can't, or nothing.

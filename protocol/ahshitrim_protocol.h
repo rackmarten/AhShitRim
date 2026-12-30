@@ -18,7 +18,7 @@
 namespace AhShitRim::Protocol
 {
     inline constexpr std::uint32_t kMagic = 0x4D525341;  // "ASRM" in memory
-    inline constexpr std::uint32_t kProtocolVersion = 40;
+    inline constexpr std::uint32_t kProtocolVersion = 45;
 
     // Shared memory section, per Windows session. Whichever game starts first creates it.
     inline constexpr const wchar_t* kMappingName = L"Local\\AhShitRim.Link";
@@ -38,6 +38,11 @@ namespace AhShitRim::Protocol
 
     // Vehicles San Andreas keeps at once (v6): spawning another removes the oldest one CJ isn't in.
     inline constexpr std::uint32_t kVehicleMax = 4;
+
+    // The upgrade places on a San Andreas vehicle (CVehicle::m_anUpgrades, v41): the parts CJ's vehicle wears in the pose.
+    inline constexpr std::uint32_t kUpgradeMax = 15;
+    inline constexpr std::uint16_t kUpgradeFirst = 1000;  // the upgrade parts' model ids (veh_mods.ide)
+    inline constexpr std::uint16_t kUpgradeLast = 1193;
 
     // Weapon models San Andreas has in CJ's hands at once (v12): one per hand, a twin pistol draws the
     // same model in both.
@@ -60,6 +65,9 @@ namespace AhShitRim::Protocol
     // Grove Street homies San Andreas plays at once (v39): 7 following CJ, up to 15 standing at a hold's spots, 2 dying.
     inline constexpr std::uint32_t kCrewMax = 24;
 
+    // The joints of San Andreas's passenger pose a rider slot carries (v43): protocol/cpp/seat_pose.h's 21, with room.
+    inline constexpr std::uint32_t kRiderJointMax = 24;
+
     // Section layout (byte offsets from the start of the mapping): the header, the latest-value
     // slots, the ring from Skyrim to San Andreas, then the ring back.
     inline constexpr std::uint32_t kOffsetHeader = 0;
@@ -77,7 +85,8 @@ namespace AhShitRim::Protocol
     inline constexpr std::uint32_t kRingToSkyrimCapacity = 4194304;      // 4 MiB: CJ's, the vehicles', the weapons' and the gear's models, the shots
     inline constexpr std::uint32_t kOffsetCrewInput = 8407360;           // v39: after the rings (4212992 + 64 + 4 MiB), so nothing before moves
     inline constexpr std::uint32_t kOffsetCrewSlots = 8408576;           // v39: kCrewMax CrewSlots
-    inline constexpr std::uint32_t kMappingSize = 8509952;               // v39: 8408576 + 24 * 4224
+    inline constexpr std::uint32_t kOffsetRiderPose = 8509952;           // v43: after the crew slots (8408576 + 24 * 4224)
+    inline constexpr std::uint32_t kMappingSize = 8510976;               // v43: 8509952 + 1024
 
     // A model goes over in ModelChunk messages of at most this many bytes, and is at most
     // kModelSizeMax whole (protocol/cpp/skin_model.h).
@@ -130,6 +139,7 @@ namespace AhShitRim::Protocol
     inline constexpr std::uint32_t kInputWastedCamera = 0x40;  // InputState.flags (v14), with kInputWasted: San Andreas's death camera rises over him
     inline constexpr std::uint32_t kInputBusted = 0x80;     // InputState.flags (v22): Busted, CJ is arrested: dragged out of the car he is in (the driver's door), knocked off a bike, or on foot his hands up
     inline constexpr std::uint32_t kInputHostileNear = 0x100;  // InputState.flags (v29): a hostile actor in combat with the player is within 20 m; CJ sprinting then is chased (protocol/cpp/situations.h)
+    inline constexpr std::uint32_t kInputCleoScripts = 0x200;  // InputState.flags (v44): [Experimental] CleoScripts is on in Skyrim's ini, CJ has the player: San Andreas runs the player's CLEO scripts (protocol/cpp/cleo_scripts.h)
 
     inline constexpr std::uint32_t kButtonSprint = 0x1;  // InputState.buttons, held
     inline constexpr std::uint32_t kButtonJump = 0x2;
@@ -198,8 +208,23 @@ namespace AhShitRim::Protocol
         std::uint8_t  throttle;          // v40: the pad's RT in a vehicle, 0..255 (San Andreas's analog Cross); 0 = the buttons say
         std::uint8_t  brake;             // v40: its LT, 0..255 (the analog Square); 0 = the buttons say
         std::int8_t   lean;              // v40: the left stick's up and down in a vehicle, -127..127, up (lean forward, nose down) positive; 0 = the buttons say
-        std::uint8_t  reserved4[5];
+        std::uint8_t  tuneCount;         // v41: counts tuning requests (the \ menu's); a new value has San Andreas do tuneKind to CJ's vehicle (v42: or, a kWear* kind, to CJ's clothes)
+        std::uint8_t  tuneKind;          // v41: kTune*
+        std::uint8_t  tuneArg[2];        // v41: its arguments (protocol/cpp/tuning.h packs them): a colour or part, as bytes, little end first
+        std::uint8_t  reserved4;
     };
+
+    inline constexpr std::uint8_t kTuneColour = 1;    // InputState.tuneKind (v41): tuneArg[0] colour table index (0..125), tuneArg[1] which: 0 primary, 1 secondary
+    inline constexpr std::uint8_t kTunePaintJob = 2;  // tuneArg[0] the model's paint job (0 based), 0xFF none
+    inline constexpr std::uint8_t kTunePartOn = 3;    // the upgrade part (a San Andreas model id, 1000 to 1193) tuneArg as a 16-bit number goes on, replacing what sits in its place
+    inline constexpr std::uint8_t kTunePartOff = 4;   // that part comes off
+    inline constexpr std::uint8_t kTunePaintJobNone = 0xFF;
+    inline constexpr std::uint8_t kWearItem = 5;  // InputState.tuneKind (v42, the \ menu's wardrobe): CJ puts on the clothing item whose index (tuneArg as a 16-bit number) is in San Andreas's shopping.dat Clothes and Haircuts sections, read in file order (protocol/cpp/wardrobe.h)
+    inline constexpr std::uint8_t kWearOff = 6;   // v42: CJ takes off what he wears in the clothes slot tuneArg[0] (San Andreas's eClothesTexturePart: 13 chains, 14 watches, 15 glasses, 16 hats)
+    inline constexpr std::uint8_t kWearSkin = 7;  // v45 (the \ menu's characters): CJ looks like character tuneArg (a 16-bit index into protocol/cpp/characters.h's list), kSkinCj for himself
+    inline constexpr std::uint16_t kSkinCj = 0xFFFF;
+    inline constexpr std::uint8_t kPaintJobsHydraulics = 0x80;  // PlayerState.paintJobs: the vehicle's handling takes hydraulics (not bHydraulicNone)
+    inline constexpr std::uint8_t kPaintJobsCount = 0x7F;       // and the rest of the byte is the paint job count
 
     inline constexpr std::uint8_t kSpawnAirborne = 0x1;  // InputState.spawnFlags: a plane comes flying, CJ at its controls (AIR + its name)
     inline constexpr std::uint8_t kCueMissionPassed = 1;  // InputState.cue (v24): San Andreas's mission passed tune (PLAY_MISSION_PASSED_TUNE 1)
@@ -269,7 +294,8 @@ namespace AhShitRim::Protocol
         float         vehicleOffset[3];   // v11: the vehicle relative to CJ's feet, Skyrim units
         float         vehicleHeading;     // v11: its heading, Skyrim radians
         float         damage;             // v11: damage San Andreas has worked out for CJ since it started, in its health points (100 = a full health bar); only counted while Skyrim has the player
-        std::uint32_t reserved1;
+        std::uint16_t character;         // v45 (reserved before): who CJ looks like, an index into protocol/cpp/characters.h's list, kSkinCj for himself
+        std::uint16_t characterRefused;  // v45 (reserved before): the last one asked for that couldn't be put on him (kWearSkin), kSkinCj for none
         std::uint8_t  weaponType;   // v12: the weapon in CJ's hands (San Andreas's eWeaponType), 0 = fists
         std::uint8_t  weaponSlot;   // v12: its slot, an index into loadout
         std::uint16_t weaponFlags;  // v12: kWeapon*
@@ -281,6 +307,9 @@ namespace AhShitRim::Protocol
         WeaponEntry   loadout[kWeaponSlotCount];  // v12: San Andreas's weapons, one per slot
         std::uint16_t skills[kWeaponSkillCount];  // v13: San Andreas's weapon skill stats, 0..1000
         std::uint16_t aimRadius;  // v13: the free-aim crosshair's size in thousandths (CPlayerPed::GetWeaponRadiusOnScreen: 200 steady, growing as he fires)
+        std::uint16_t vehicleUpgrades[kUpgradeMax];  // v41: the upgrade parts on CJ's vehicle (CVehicle::m_anUpgrades, San Andreas model ids 1000 to 1193), 0 for an empty place; zero on foot
+        std::uint8_t  paintJob;   // v41: its paint job (0 based), kTunePaintJobNone for none
+        std::uint8_t  paintJobs;  // v41: how many paint jobs its model has (low 7 bits); kPaintJobsHydraulics: its handling takes hydraulics
     };
 
     struct PlayerSlot
@@ -288,7 +317,7 @@ namespace AhShitRim::Protocol
         std::uint32_t seq;
         std::uint32_t reserved;
         PlayerState   value;
-        std::uint8_t  pad[48];  // v13: the audio slot follows on a 64-byte boundary
+        std::uint8_t  pad[16];  // v13: the audio slot follows on a 64-byte boundary (v41: the vehicle's tuning took 32 of its 48 bytes)
     };
 
     // Skyrim -> San Andreas, every Skyrim frame (v7): how loud San Andreas plays, from Skyrim's audio
@@ -508,6 +537,44 @@ namespace AhShitRim::Protocol
         CrewBody      value;
     };
 
+    // ---- The passenger pose (v43) ----
+    //
+    // San Andreas plays the in-car animation its own passengers sit in for the vehicle CJ is in, on a hidden ped, and
+    // sends its joints relative to the seat (protocol/cpp/seat_pose.h); Skyrim turns each follower riding with CJ to
+    // match. SetPedPositionInCar keeps a seated passenger's matrix on its seat, turned as the vehicle (a bike's lean
+    // matrix), so one pose in the ped's own frame serves every passenger seat of the vehicle.
+
+    inline constexpr std::uint32_t kRiderPoseValid = 0x1;  // RiderPose.flags: the joints are posed
+    inline constexpr std::uint32_t kRiderPoseBike = 0x2;   // it's a bike's pillion pose (else a car's seat)
+
+    struct RiderJoint
+    {
+        BodyBone skin;      // the joint's bone's skin transform (bind pose to now) in the seat's frame, from the seat's point
+        float    joint[3];  // where the joint is now, likewise: X right, Y forward, Z up of the seat, Skyrim units
+    };
+
+    // San Andreas -> Skyrim, every San Andreas frame while CJ sits in a vehicle with passenger seats (flags 0 otherwise).
+    struct RiderPose
+    {
+        std::uint32_t frame;         // San Andreas frame counter
+        std::uint32_t flags;         // kRiderPose*
+        std::uint32_t handover;      // InputState.handover it belongs to
+        std::uint32_t vehicle;       // San Andreas's model index of the vehicle CJ is in, for the logs
+        std::int32_t  animGroup;     // the animation played (AssocGroupId, AnimationId)
+        std::int32_t  animId;
+        std::uint32_t jointCount;    // joints in use (seat_pose.h's kJointCount)
+        std::uint32_t timeMs;        // as BodyState.timeMs
+        RiderJoint    joints[kRiderJointMax];
+    };
+
+    struct RiderPoseSlot
+    {
+        std::uint32_t seq;
+        std::uint32_t reserved;
+        RiderPose     value;
+        std::uint8_t  pad[24];  // 1024 bytes
+    };
+
     // ---- Rings (single producer, single consumer) ----
     //
     // One each way: Skyrim to San Andreas (collision chunks), San Andreas to Skyrim (CJ's model,
@@ -538,6 +605,7 @@ namespace AhShitRim::Protocol
         PickupEvent = 9,     // San Andreas -> Skyrim (v27): a pickup's model sent, or one San Andreas dropped
         Impact = 10,         // San Andreas -> Skyrim (v28): CJ's vehicle hit one of the actors in the proxy slot
         FrontendSound = 11,  // Skyrim -> San Andreas (v30): one of San Andreas's HUD sounds to play (protocol/cpp/hud_sounds.h)
+        VehicleCommand = 12,  // Skyrim -> San Andreas (v45): a vehicle out of CJ's garage, or its tuning onto the one he drives (protocol/cpp/garage.h)
     };
 
     struct MessageHeader
@@ -578,8 +646,24 @@ namespace AhShitRim::Protocol
         std::uint32_t argument;
         WeaponEntry   entries[kWeaponSlotCount];  // SetLoadout only
         std::uint16_t skills[kWeaponSkillCount];  // v13, SetLoadout only: the weapon skill stats to set
+        std::uint16_t flags;                      // v45 (reserved before): kWeaponCommand*
+    };
+
+    inline constexpr std::uint16_t kWeaponCommandHold = 0x1;  // WeaponCommand.flags (v45), GiveWeapon only: on foot CJ takes it in his hands at once
+
+    // Payload of a VehicleCommand message (v45): a vehicle as CJ's garage or the save keeps it.
+    struct VehicleCommand
+    {
+        std::uint16_t model;       // San Andreas's vehicle model id
+        std::uint8_t  flags;       // kVehicle*
+        std::uint8_t  paintJob;    // 0 based, kTunePaintJobNone for none
+        std::uint8_t  colours[4];  // its colour table indices
+        std::uint16_t upgrades[kUpgradeMax];  // its upgrade parts (San Andreas model ids), 0 for none
         std::uint16_t reserved;
     };
+
+    inline constexpr std::uint8_t kVehicleAirborne = 0x1;  // VehicleCommand.flags: a plane comes flying, CJ at its controls (as kSpawnAirborne)
+    inline constexpr std::uint8_t kVehicleDress = 0x2;     // nothing is made: the vehicle CJ drives, if it is this model, gets the colours, paint job and parts
 
     inline constexpr std::uint8_t kShotBullet = 0;  // ShotEvent.kind (v13): a bullet, or a shotgun's shot
     inline constexpr std::uint8_t kShotMelee = 1;   // a blow at a melee weapon's (or the fists') hit frame
@@ -858,6 +942,8 @@ namespace AhShitRim::Protocol
     static_assert(offsetof(InputState, cue) == 114);
     static_assert(offsetof(InputState, stealthKillCount) == 116);
     static_assert(offsetof(InputState, shopLeaveCount) == 122);
+    static_assert(offsetof(InputState, tuneCount) == 131);
+    static_assert(offsetof(InputState, tuneArg) == 133);
     static_assert(sizeof(InputSlot) == 144);
     static_assert(sizeof(WeaponEntry) == 8);
     static_assert(sizeof(WeaponCommand) == 8 + kWeaponSlotCount * sizeof(WeaponEntry) + 24);
@@ -877,6 +963,8 @@ namespace AhShitRim::Protocol
     static_assert(offsetof(ProjectileEvent, id) == 112);
     static_assert(sizeof(EffectEvent) == 32);
     static_assert(sizeof(CheatCommand) == 8);
+    static_assert(sizeof(VehicleCommand) == 40);
+    static_assert(offsetof(VehicleCommand, upgrades) == 8);
     static_assert(offsetof(CheatCommand, cheat) == 4);
     static_assert(sizeof(PickupCommand) == 16);
     static_assert(sizeof(PickupEvent) == 144);
@@ -887,7 +975,8 @@ namespace AhShitRim::Protocol
     static_assert(offsetof(EffectEvent, projectile) == 8);
     static_assert(offsetof(EffectEvent, at) == 12);
     static_assert(offsetof(EffectEvent, seconds) == 24);
-    static_assert(sizeof(PlayerState) == 248);
+    static_assert(sizeof(PlayerState) == 280);
+    static_assert(offsetof(PlayerState, vehicleUpgrades) == 248);
     static_assert(offsetof(PlayerState, offset) == 8);
     static_assert(offsetof(PlayerState, velocity) == 20);
     static_assert(offsetof(PlayerState, heading) == 32);
@@ -900,6 +989,7 @@ namespace AhShitRim::Protocol
     static_assert(offsetof(PlayerState, vehicleOffset) == 56);
     static_assert(offsetof(PlayerState, vehicleHeading) == 68);
     static_assert(offsetof(PlayerState, damage) == 72);
+    static_assert(offsetof(PlayerState, character) == 76);
     static_assert(offsetof(PlayerState, weaponType) == 80);
     static_assert(offsetof(PlayerState, weaponSlot) == 81);
     static_assert(offsetof(PlayerState, weaponFlags) == 82);
@@ -990,7 +1080,14 @@ namespace AhShitRim::Protocol
     static_assert(sizeof(CrewBody) == 8 + 2 * sizeof(BodyState));
     static_assert(sizeof(CrewSlot) == 4224);
     static_assert(sizeof(CrewSlot) % 64 == 0);
-    static_assert(kMappingSize == kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot));
+    static_assert(kOffsetRiderPose == kOffsetCrewSlots + kCrewMax * sizeof(CrewSlot));
+    static_assert(sizeof(RiderJoint) == 40);
+    static_assert(offsetof(RiderJoint, joint) == 28);
+    static_assert(sizeof(RiderPose) == 32 + kRiderJointMax * 40);
+    static_assert(offsetof(RiderPose, joints) == 32);
+    static_assert(sizeof(RiderPoseSlot) == 1024);
+    static_assert(kOffsetRiderPose % 64 == 0);
+    static_assert(kMappingSize == kOffsetRiderPose + sizeof(RiderPoseSlot));
     static_assert((kRingToSanAndreasCapacity & (kRingToSanAndreasCapacity - 1)) == 0);
     static_assert((kRingToSkyrimCapacity & (kRingToSkyrimCapacity - 1)) == 0);
 }

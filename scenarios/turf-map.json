@@ -1,0 +1,43 @@
+// Painting Skyrim green without a clear (docs/DESIGN.md, Grove Street crew, "Turf"): with no title and nothing held no
+// square is green. As Whiterun's Thane (asr.crew thanes=1) the city's three squares are, the help box says "Grove Street
+// runs Whiterun." and no zone is held, so no attack is waited for. With Embershard Mine's and Bleak Falls Barrow's zones
+// taken too, more than half of what is round the empty square by Riverwood is Grove Street's: it fills itself (a gap).
+// White River Watch, cleared in one of the city's squares, is held but safe: with it three zones are held and still no
+// attack is waited for. A shot of the territory map with the gap filled (needs radar-map.png).
+// scripts/skytest.ps1 run scenarios/turf-map.json (scenarios/README.md).
+{
+  "name": "turf-map",
+  "steps": [
+    { "label": "CJ has the player", "cmd": "asr.cj", "expect": "cj == true" },
+    { "label": "Thane of nowhere, nothing green", "cmd": "asr.turf", "clear": true, "expect": ["zones == 0", "squares == 0", "cities == 0", "gaps == 0"] },
+
+    { "label": "Thane of Whiterun", "cmd": "asr.crew", "recruit": 0, "thanes": 1 },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "Whiterun is green, no zone held", "cmd": "asr.turf",
+      "expect": ["cities == 3", "squares == 3", "gaps == 0", "zones == 0", "attack.hoursToNext < 0"] },
+    { "label": "and the help box says so, once what it shows has had its time", "cmd": "wait", "until": "help contains Grove Street runs Whiterun.", "for": "asr.turf", "timeout": 10 },
+
+    { "label": "Embershard Mine: half isn't enough", "cmd": "asr.turf", "location": "0x000B712C", "take": true, "expect": ["zones == 1", "squares == 4", "gaps == 0"] },
+    { "label": "Bleak Falls Barrow: the gap by Riverwood fills", "cmd": "asr.turf", "location": "0x00018EE9", "take": true,
+      "expect": ["zones == 2", "cities == 3", "gaps == 1", "squares == 6", "attackedSquares == 0"] },
+    { "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "label": "all six on the map", "cmd": "asr.map", "expect": ["open == true", "picture == true", "zones == 6"] },
+    { "cmd": "screenshot", "name": "turf-map-gap", "hud": true },
+    { "cmd": "asr.map", "what": "close" },
+    { "cmd": "wait", "seconds": 2 },
+
+    { "label": "White River Watch, in a square of Whiterun's", "cmd": "asr.turf", "location": "0x000192C5", "take": true,
+      "expect": ["place.held == true", "zones == 3", "cities == 3", "squares == 6"] },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "three held, one of them the city's: no attack is waited for", "cmd": "asr.turf", "expect": ["zones == 3", "attack.hoursToNext < 0"] },
+    { "label": "an attack on the city", "cmd": "asr.turf", "location": "0x000192C5", "attack": true },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "is off at once, the place still held", "cmd": "asr.turf", "location": "0x000192C5",
+      "expect": ["attack.on == false", "attackedSquares == 0", "place.held == true", "zones == 3"] },
+
+    { "label": "everything let go: nothing green", "cmd": "asr.turf", "clear": true, "expect": ["zones == 0", "cities == 0", "gaps == 0", "squares == 0"] },
+    { "label": "the game's own titles", "cmd": "asr.crew", "recruit": 0, "thanes": -1 }
+  ]
+}

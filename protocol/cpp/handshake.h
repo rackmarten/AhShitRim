@@ -93,4 +93,18 @@ namespace AhShitRim::Handshake
                            "the link comes up by itself once both match.",
             sa, sk, fix);
     }
+
+    // What F10 tells the player when San Andreas doesn't answer and there's no version mismatch to report: it isn't
+    // running, or its AhShitRim.asi isn't loaded (a_wasUp false: Skyrim never saw it this run), or it ran and has
+    // closed or hung (true). Skyrim's message box shows it; the launcher is the way to start both games.
+    inline std::string NotConnectedMessage(bool a_wasUp)
+    {
+        const char* what = a_wasUp ?
+                               "San Andreas has closed or stopped answering" :
+                               "San Andreas isn't running, or AhShitRim isn't loaded in it";
+        return std::format("AhShitRim: {}, so F10 can't hand you to CJ. Close Skyrim and start both games with 'Start AhShitRim.bat' "
+                           "from the AhShitRim folder. Still no luck? Look up \"F10 does nothing\" in docs/INSTALL.md "
+                           "(github.com/rackmarten/AhShitRim).",
+            what);
+    }
 }

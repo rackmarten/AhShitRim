@@ -101,6 +101,7 @@ namespace AhShitRim::Pose
         s.viewHeading = HeadingOf(a_pose.view.x, a_pose.view.y);
         s.viewPitch = PitchOf(a_pose.view);
         s.handover = a_handover;
+        s.character = s.characterRefused = Protocol::kSkinCj;  // CJ himself, nobody refused, until CharacterModels says otherwise
         if (a_pose.vehicleModel) {
             s.vehicleModel = a_pose.vehicleModel;
             for (int i = 0; i < 4; ++i) {

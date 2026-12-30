@@ -1,0 +1,48 @@
+// The news from Grove Street's turf reaches the player (docs/DESIGN.md, "The help box's queue" and "The territory map"):
+// an attack's warning isn't wiped out by the "Autosaving..." Skyrim sends on a wait or a fast travel, which comes after it;
+// the attacked zone blinks green and red on the world map (four pictures 0.3 s apart: look at Embershard Mine's square, south
+// west of Riverwood); a lost zone's news stays too; and the radar shows an active quest's targets only.
+//
+// scripts/skytest.ps1 run scenarios/turf-news.json (scenarios/README.md)
+{
+  "name": "turf-news",
+  "steps": [
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "no turf yet", "cmd": "asr.turf", "clear": true, "expect": "zones == 0" },
+    { "cmd": "asr.turf", "location": "0x000B712C", "take": true, "expect": "zones == 1" },
+    { "cmd": "asr.turf", "location": "Graywinter Watch", "take": true, "expect": "zones == 2" },
+    { "cmd": "asr.turf", "location": "Lost Valley Redoubt", "take": true, "expect": "zones == 3" },
+    { "label": "CJ takes the player", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "label": "what came before has gone", "cmd": "wait", "seconds": 15 },
+
+    { "label": "an attack", "cmd": "asr.turf", "location": "0x000B712C", "attack": true, "expect": ["attack.on == true", "help contains is under attack!"] },
+    { "label": "Skyrim autosaves", "cmd": "asr.notify", "text": "Autosaving...", "expect": "action == help" },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "the warning is still up", "cmd": "asr.hud", "expect": ["help contains is under attack!", "helpAlpha > 0.9"] },
+    { "cmd": "screenshot", "name": "turf-news-warning", "hud": true },
+    { "label": "then it's the autosave's turn", "cmd": "wait", "until": "help contains Autosaving", "for": "asr.hud", "timeout": 5 },
+
+    { "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "zoomed out", "cmd": "pad", "buttons": "lt", "value": 1, "seconds": 3 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "the territory map with the three zones", "cmd": "asr.map", "expect": ["picture == true", "zones >= 3"] },
+    { "cmd": "screenshot", "name": "turf-news-blink-1", "hud": true },
+    { "cmd": "wait", "seconds": 0.3 },
+    { "cmd": "screenshot", "name": "turf-news-blink-2", "hud": true },
+    { "cmd": "wait", "seconds": 0.3 },
+    { "cmd": "screenshot", "name": "turf-news-blink-3", "hud": true },
+    { "cmd": "wait", "seconds": 0.3 },
+    { "cmd": "screenshot", "name": "turf-news-blink-4", "hud": true },
+    { "cmd": "asr.map", "what": "close" },
+    { "cmd": "wait", "seconds": 10 },
+
+    { "label": "13 game hours go by", "cmd": "asr.turf", "hours": 13 },
+    { "label": "Skyrim autosaves again", "cmd": "asr.notify", "text": "Autosaving...", "expect": "action == help" },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "Grove Street lost it, and the box says so", "cmd": "asr.hud", "expect": "help contains Grove Street lost" },
+    { "label": "two zones left", "cmd": "asr.turf", "expect": ["zones == 2", "attack.on == false"] }
+  ]
+}

@@ -7,6 +7,7 @@
 {
   "name": "crew-neutral",
   "steps": [
+    { "label": "nobody else comes to help: this counts its own homies", "cmd": "asr.backup", "most": 0 },
     { "label": "to the Whiterun stables", "cmd": "console", "command": "cow Tamriel 4 -3" },
     { "cmd": "wait", "seconds": 8 },
     { "label": "Skyrim's player healthy", "cmd": "console", "command": "player.restoreav health 10000" },

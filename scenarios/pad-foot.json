@@ -8,7 +8,7 @@
 //
 // The limits (set from runs on the test desktop, measured values in the pull request): a light push of the left stick
 // walks (under 9 km/h) and full runs, at least half as fast again; A held sprints, at least 15 % faster than the run;
-// the right stick full right for a second turns the camera at least 30 degrees right; X leaves the ground and rises
+// the right stick full right for 0.4 s turns the camera at least 30 degrees right; X leaves the ground and rises
 // 0.25 m; L3 crouches and stands; LB talks to Bjorlam in front of CJ (the log says Skyrim activated him for LB); the d-pad changes the weapon; LT aims and RT
 // fires a pistol; B held opens Skyrim's tween menu and Start its journal; Y gets CJ in and out of a car; Back held a second
 // hands the player over both ways.
@@ -64,11 +64,11 @@
 
     // The right stick looks.
     { "cmd": "asr.mark" },
-    { "label": "the right stick full right for a second", "cmd": "stick", "side": "right", "x": 1, "y": 0, "seconds": 1 },
+    { "label": "the right stick full right for 0.4 s (a second turns past 180 degrees)", "cmd": "stick", "side": "right", "x": 1, "y": 0, "seconds": 0.4 },
     { "cmd": "wait", "seconds": 0.3 },
     { "label": "the camera turned right", "cmd": "asr.since", "expect": "turned > 30" },
     { "cmd": "asr.mark" },
-    { "label": "and back left", "cmd": "stick", "side": "right", "x": -1, "y": 0, "seconds": 1 },
+    { "label": "and back left", "cmd": "stick", "side": "right", "x": -1, "y": 0, "seconds": 0.4 },
     { "cmd": "wait", "seconds": 0.3 },
     { "label": "the camera turned left", "cmd": "asr.since", "expect": "turned < -30" },
 
@@ -86,16 +86,16 @@
     // front of him, talks.
     { "label": "Bjorlam up from his seat (moveto takes him out of furniture, where asr.place's SetPosition leaves him)", "cmd": "console", "ref": "00013698", "command": "moveto player" },
     { "label": "his getting up done", "cmd": "wait", "seconds": 3 },
-    { "label": "Bjorlam stays where he's put (he walks back to his routine otherwise)", "cmd": "console", "ref": "00013698", "command": "setdontmove 1" },
-    { "label": "Bjorlam right in front of CJ (moveto leaves him beside, out of CJ's aim)", "cmd": "asr.place", "count": 1, "ref": "00013698", "distance": 110, "expect": "placed.length == 1" },
-    { "cmd": "wait", "seconds": 1 },
+    { "label": "Bjorlam right in front of CJ, who looks south (a plain moveto leaves him beside, out of CJ's aim)", "cmd": "console", "ref": "00013698", "command": "moveto player 0 -110 0" },
+    { "label": "Bjorlam stays where he's put (he walks back to his routine otherwise; only now, a restrained one can't be moved)", "cmd": "console", "ref": "00013698", "command": "setrestrained 1" },
+    { "label": "at once: he drifts out of CJ's aim within a second all the same", "cmd": "wait", "seconds": 0.2 },
     { "label": "the help box naming LB (\"LB: Talk Bjorlam\", read from the shot)", "cmd": "screenshot", "name": "lb-help", "hud": true },
     { "label": "LB tapped (Skyrim's activation of him logs in the press's own frame, before a wait for the line could start)", "cmd": "pad", "buttons": "lb", "seconds": 0.15 },
     { "label": "Bjorlam talks", "cmd": "wait", "until": "menus contains Dialogue Menu", "for": "asr.pose", "timeout": 5 },
     { "label": "the dialogue", "cmd": "screenshot", "name": "dialogue", "hud": true },
     { "label": "B leaves it", "cmd": "pad", "buttons": "b", "seconds": 0.15 },
     { "label": "the dialogue closed", "cmd": "wait", "until": "menus.length == 0", "for": "asr.pose", "timeout": 5 },
-    { "label": "Bjorlam free to move again", "cmd": "console", "ref": "00013698", "command": "setdontmove 0" },
+    { "label": "Bjorlam free to move again", "cmd": "console", "ref": "00013698", "command": "setrestrained 0" },
     { "label": "Bjorlam 35 m behind CJ, out of later checks' way (the gun lock's)", "cmd": "asr.place", "count": 1, "ref": "00013698", "distance": 2500, "angle": 180 },
 
     // Skyrim's menus on the pad while CJ has the player: B held the tween menu (a tap is Circle in a cheat sequence),

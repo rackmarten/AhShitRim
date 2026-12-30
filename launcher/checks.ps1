@@ -82,6 +82,30 @@ function Get-SkyrimProblems([string] $FileVersion, [string[]] $GameFiles, [strin
     return $problems
 }
 
+# After the launcher starts Skyrim: did SKSE load AhShitRim.dll? SkseLog is skse64.log's text from this run ($null
+# before SKSE has written one), PluginStarted whether AhShitRim's own log says it started ("AhShitRim loaded", this
+# run's). Done says whether to stop waiting; Problem is what to tell the player when the plugin isn't going to load.
+# Without a plugin there is no in-game message at all, so this is the only place that can say so.
+function Get-PluginLoadStatus([string] $SkseLog, [bool] $PluginStarted, [bool] $TimedOut) {
+    $result = { param($done, $problem) [pscustomobject] @{ Done = $done; Problem = $problem } }
+    if ($PluginStarted) { return (& $result $true $null) }
+    $lines = @(if ($SkseLog) { $SkseLog -split "`r?`n" })
+    $ours = @($lines | Where-Object { $_ -match 'AhShitRim\.dll' -and $_ -notmatch '^\s*(checking plugin|scanning plugin|loading plugin|registering plugin)' })
+    if ($ours | Where-Object { $_ -match 'loaded correctly' }) { return (& $result $true $null) }
+    $versions = "This usually means SKSE or Address Library is for another Skyrim version than the one that started: update both (see $($Links.Install), 'F10 does nothing')."
+    if ($ours) {
+        return (& $result $true "SKSE found AhShitRim.dll but didn't load it. Its log (skse64.log) says: $(($ours | Select-Object -First 1).Trim()) $versions")
+    }
+    if ($lines | Where-Object { $_ -match '^\s*dispatch message' }) {
+        return (& $result $true "SKSE started but AhShitRim.dll wasn't among its plugins. Without Mod Organizer 2 it belongs in Skyrim's Data\SKSE\Plugins; with it, tick the AhShitRim mod in the profile this Skyrim started with, and make sure it's SKSE that you ran.")
+    }
+    if (-not $TimedOut) { return (& $result $false $null) }
+    if (-not $SkseLog) {
+        return (& $result $true "Skyrim started without SKSE (it wrote no skse64.log), so AhShitRim isn't loaded and F10 does nothing. Close Skyrim and start it from this launcher, not from Steam's Play button, or start SKSE in Mod Organizer 2.")
+    }
+    return (& $result $true "SKSE started but never said whether AhShitRim.dll loaded. If F10 does nothing, see $($Links.Install), 'F10 does nothing'.")
+}
+
 # Which ASI loader San Andreas has. Files: @{ Name; Description } for the DLLs in its folder.
 # Silent's (the downgrader's) keeps the real vorbisFile.dll as vorbisHooked.dll; the Ultimate
 # ASI Loader names itself in its file description.

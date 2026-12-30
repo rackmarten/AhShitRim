@@ -2,12 +2,14 @@
 
 #include "aim.h"
 #include "camera.h"
+#include "characters.h"
 #include "cj_gear.h"
 #include "crew_puppets.h"
 #include "get_in.h"
 #include "log.h"
 #include "model_sender.h"
 #include "rw_texture.h"
+#include "seat_puppet.h"
 #include "skin_build.h"
 #include "skin_model.h"
 #include "texture_decode.h"
@@ -55,6 +57,8 @@ namespace AhShitRim::CjBody
             bool          failed = false;      // the last build failed; tried again when the geometry changes
             std::uint32_t model = 0;
             std::uint32_t boneCount = 0;
+            int           character = -1;             // who he looks like (LookLike), -1 himself
+            std::map<int, std::uint32_t> characters;  // each one's model id, the same every time CJ is them: Skyrim keeps what it was sent
             bool          poseLogged = false;
             bool          havePelvis = false;
             CVector       pelvis;     // his pelvis joint from his position, last posed frame (metres)
@@ -319,7 +323,8 @@ namespace AhShitRim::CjBody
         void __fastcall UpdateAnimHook(CEntity* a_entity)
         {
             const bool cj = a_entity && a_entity == FindPlayerPed(0);
-            if (cj || CrewPuppets::IsPuppet(a_entity)) {  // v39: the crew's puppets are hidden too
+            const bool seat = !cj && SeatPuppet::IsPuppet(a_entity);
+            if (cj || seat || CrewPuppets::IsPuppet(a_entity)) {  // v39: the crew's puppets are hidden too, v43 the passengers' one
                 a_entity->bOffscreen = false;
                 a_entity->bDontUpdateHierarchy = false;
                 auto* clump = a_entity->m_pRwClump;
@@ -327,6 +332,8 @@ namespace AhShitRim::CjBody
                     const float step = CTimer::ms_fTimeStep / 50.0f;
                     if (cj) {
                         CjGear::HoldCjAnim(static_cast<CPlayerPed*>(a_entity));  // a skydive's pose, if he is in one
+                    } else if (seat) {
+                        SeatPuppet::KeepAnimated(a_entity, step);
                     } else {
                         CrewPuppets::KeepAnimated(a_entity, step);  // never a clump left with no node
                     }
@@ -471,6 +478,14 @@ namespace AhShitRim::CjBody
                 triangles += static_cast<std::uint32_t>(mesh.indices.size() / 3);
             }
             auto blob = SkinModel::Serialize(model);
+            int  halved = 0;
+            while (blob.size() > Protocol::kModelSizeMax && SkinModel::HalveBiggestTexture(model)) {
+                halved++;
+                blob = SkinModel::Serialize(model);
+            }
+            if (halved) {
+                Log(std::format("body: {}'s textures are too big to send, halved {} time(s)", a_what, halved));
+            }
             if (blob.size() > Protocol::kModelSizeMax || !SkinModel::Parse(blob.data(), blob.size())) {
                 Log(std::format("body: {}'s model ({} bytes, {} meshes) would not load in Skyrim, not sent", a_what, blob.size(), model.meshes.size()));
                 return {};
@@ -497,7 +512,13 @@ namespace AhShitRim::CjBody
             if (blob.empty()) {
                 return false;
             }
-            state.model = static_cast<std::uint32_t>(::GetTickCount64()) | 1;  // new for every build, also across restarts
+            // New for every build of CJ himself (his clothes), also across restarts.
+            state.model = state.character < 0 ? ModelSender::NewId() : 0;
+            if (!state.model) {
+                auto& id = state.characters[state.character];
+                id = id ? id : ModelSender::NewId();
+                state.model = id;
+            }
             state.boneCount = bones;
             auto       chunks = SkinModel::Chunks(state.model, blob);
             const auto chunkCount = chunks.size();
@@ -631,7 +652,6 @@ namespace AhShitRim::CjBody
         const RwMatrix& h = matrices[hand];
         const CVector   axis(h.right.x, h.right.y, h.right.z);
         Turn(hierarchy, parents, matrices, hand, Pos(h), axis, a_target - Pos(h));
-        ShoulderBoneRotation(a_clump);
     }
 
     CVector HipFacing(CPlayerPed* a_ped)
@@ -647,6 +667,17 @@ namespace AhShitRim::CjBody
     {
         a_offset = state.pelvis;
         return state.havePelvis;
+    }
+
+    void Rebuild()
+    {
+        state.geometry = nullptr;  // Update sees a geometry it hasn't built
+    }
+
+    void LookLike(int a_character)
+    {
+        state.character = a_character;
+        Rebuild();
     }
 
     void Install()
@@ -693,14 +724,16 @@ namespace AhShitRim::CjBody
         a_ped->UpdateRwMatrix();  // the clump's frame where CJ is now (also after the origin moved)
         a_ped->UpdateRwFrame();
         a_ped->UpdateRpHAnim();
-        // CPed::PreRender then sets the breast bones (between clavicle and upper arm) from the posed
-        // upper arms; hidden it never runs, and the shoulders stretched back to wherever those bones
-        // were left.
+        // CPed::PreRender then sets the breast bones from the posed upper arms, for CJ's own model only: its shoulders hang
+        // on them; hidden it never runs, and the shoulders stretched back to wherever those bones were left. On everyone
+        // else they are the chest: turned with the arms, they pressed a dent into the women's.
         // His arm aimed first, so the shoulder follows it.
         if ((hierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES) == 0 && RpHAnimHierarchyGetMatrixArray(hierarchy)) {
             AimArms(a_ped, hierarchy, RpHAnimHierarchyGetMatrixArray(hierarchy));
         }
-        ShoulderBoneRotation(clump);
+        if (CharacterModels::Himself(a_ped)) {
+            ShoulderBoneRotation(clump);
+        }
         const RwMatrix* matrices = RpHAnimHierarchyGetMatrixArray(hierarchy);
         const RwMatrix* skinToBone = RpSkinGetSkinToBoneMatrices(skin);
         const bool      local = (hierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES) != 0;

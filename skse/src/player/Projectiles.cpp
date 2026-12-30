@@ -1198,9 +1198,38 @@ namespace AhShitRim::Projectiles
         if (!a_player || frame.cjBurning || now - frame.burnAsked < std::chrono::seconds(1)) {
             return;
         }
+        if (Hitboxes::Shields()) {
+            return;  // in a vehicle: a dragon's breath burns the vehicle (Hitboxes), not him
+        }
         frame.burnAsked = now;
         Tell(Protocol::EffectKind::BurnCj, frame.handover, frame.anchor, a_player->GetPosition(), 0);
         Log("Skyrim's fire set CJ alight");
+    }
+
+    bool DebugFire(RE::PlayerCharacter* a_player)
+    {
+        // From someone else, as a dragon's would be: the player's own don't take hold on him.
+        auto* lists = RE::ProcessLists::GetSingleton();
+        for (std::uint32_t i = 0; lists && state.flamesSpell && i < lists->highActorHandles.size(); i++) {
+            const auto actor = lists->highActorHandles[i].get();
+            if (!actor || actor.get() == a_player || actor->IsDead()) {
+                continue;
+            }
+            for (auto* effect : state.flamesSpell->effects) {
+                RE::MagicTarget::AddTargetData data{};  // the spell's effects as a hit puts them on, wherever he stands
+                data.caster = actor.get();
+                data.magicItem = state.flamesSpell;
+                data.effect = effect;
+                data.magnitude = effect ? effect->effectItem.magnitude : 0.0f;
+                data.power = 1.0f;
+                data.castingSource = RE::MagicSystem::CastingSource::kInstant;
+                if (effect) {
+                    a_player->AsMagicTarget()->AddTarget(data);
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     void Clear()

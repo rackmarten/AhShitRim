@@ -10,13 +10,20 @@
 #include "debug/LoadTest.h"
 #include "debug/StreamTest.h"
 #include "hud/Overlay.h"
+#include "hud/RadarScene.h"
 #include "hud/SaHud.h"
 #include "hud/SkyrimMessages.h"
+#include "hud/WorldMap.h"
 #include "input.h"
 #include "cheats.h"
 #include "link/LinkService.h"
 #include "player/Activation.h"
 #include "player/Arms.h"
+#include "player/Ground.h"
+#include "player/DebugMenu.h"
+#include "player/GarageSync.h"
+#include "player/WardrobeSync.h"
+#include "characters.h"
 #include "player/Headlights.h"
 #include "player/LockOn.h"
 #include "player/Missions.h"
@@ -27,9 +34,11 @@
 #include "player/Shots.h"
 #include "player/StealthKills.h"
 #include "player/Respawns.h"
+#include "player/Turf.h"
 #include "passengers.h"
 #include "pose.h"
 #include "player/Riders.h"
+#include "player/Projectiles.h"
 #include "player/Vitals.h"
 #include "vehicle_hits.h"
 #include "vehicle_kinds.h"
@@ -52,11 +61,14 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <regex>
 #include <vector>
 
 namespace AhShitRim::TestKit
@@ -73,6 +85,31 @@ namespace AhShitRim::TestKit
         bool g_cj = false;
         int  g_wait = 0;  // frames until the next try at the handover
         std::optional<std::uint32_t> g_spawned;  // the slot asr.spawn found last, for the asr.vehicle target
+
+        // San Andreas's log (scripts/AhShitRim.log beside its exe): the link's header names its process and the exe's
+        // folder is where the .asi writes it. Empty while San Andreas isn't attached or can't be asked.
+        std::filesystem::path SaLogPath()
+        {
+            const HANDLE mapping = ::OpenFileMappingW(FILE_MAP_READ, FALSE, Protocol::kMappingName);
+            if (!mapping) {
+                return {};
+            }
+            std::uint32_t pid = 0;
+            if (const void* view = ::MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(Protocol::LinkHeader))) {
+                pid = static_cast<const Protocol::LinkHeader*>(view)->peers[static_cast<std::uint32_t>(Protocol::Side::SanAndreas)].pid;
+                ::UnmapViewOfFile(view);
+            }
+            ::CloseHandle(mapping);
+            const HANDLE process = pid ? ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+            if (!process) {
+                return {};
+            }
+            wchar_t buffer[MAX_PATH * 2] = {};
+            DWORD   size = static_cast<DWORD>(std::size(buffer));
+            const bool ok = ::QueryFullProcessImageNameW(process, 0, buffer, &size) != 0;
+            ::CloseHandle(process);
+            return ok ? std::filesystem::path(buffer).parent_path() / "scripts" / "AhShitRim.log" : std::filesystem::path{};
+        }
 
         // A console command, on a_ref as if it were selected when given.
         void RunConsole(const std::string& a_command, RE::TESObjectREFR* a_ref = nullptr)
@@ -256,48 +293,7 @@ namespace AhShitRim::TestKit
         // Skyrim's ground under a point: what a ray down through the line-of-sight layer hits first, from a_above units above
         // it to a_below below: the land and the statics on it (the cobbles of a village), not what grows or stands on it
         // (trees, bushes, clutter, people), which the ray goes on through.
-        std::optional<float> GroundUnder(const RE::NiPoint3& a_at, float a_above = 20.0f, float a_below = 600.0f)
-        {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            auto* cell = player ? player->GetParentCell() : nullptr;
-            auto* bhk = cell ? cell->GetbhkWorld() : nullptr;
-            auto* world = bhk ? bhk->GetWorld1() : nullptr;
-            if (!world) {
-                return std::nullopt;
-            }
-            RE::BSReadLockGuard lock(bhk->worldLock);
-            const float         scale = RE::bhkWorld::GetWorldScale();
-            const float         bottom = a_at.z - a_below;
-            float               top = a_at.z + a_above;
-            for (int pass = 0; pass < 8 && top > bottom; pass++) {
-                RE::hkpWorldRayCastInput input;
-                input.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
-                input.from = RE::hkVector4(a_at.x * scale, a_at.y * scale, top * scale, 0.0f);
-                input.to = RE::hkVector4(a_at.x * scale, a_at.y * scale, bottom * scale, 0.0f);
-                RE::hkpWorldRayCastOutput output;
-                world->CastRay(input, output);
-                if (!output.HasHit()) {
-                    return std::nullopt;
-                }
-                const float z = top + (bottom - top) * output.hitFraction;
-                switch (output.rootCollidable ? output.rootCollidable->GetCollisionLayer() : RE::COL_LAYER::kUnidentified) {
-                case RE::COL_LAYER::kTrees:
-                case RE::COL_LAYER::kClutter:
-                case RE::COL_LAYER::kProps:
-                case RE::COL_LAYER::kDebrisSmall:
-                case RE::COL_LAYER::kDebrisLarge:
-                case RE::COL_LAYER::kBiped:
-                case RE::COL_LAYER::kDeadBip:
-                case RE::COL_LAYER::kCharController:
-                case RE::COL_LAYER::kTransparent:
-                case RE::COL_LAYER::kTransparentSmall:
-                    top = z - 1.0f;
-                    continue;
-                default: return z;
-                }
-            }
-            return std::nullopt;
-        }
+        std::optional<float> GroundUnder(const RE::NiPoint3& a_at, float a_above = 20.0f, float a_below = 600.0f) { return Ground::Under(a_at, a_above, a_below); }
 
         RE::NiNode* WorldScene()
         {
@@ -399,6 +395,9 @@ namespace AhShitRim::TestKit
             RE::NiPoint3 seatOff;
             RE::FormID   ref = 0;
             bool         follower = false;  // a Skyrim follower (no homie's upper body to set against CJ's: homie stays 0)
+            bool         posed = false;     // v43: a follower in San Andreas's passenger pose; then how far from its joints, metres
+            float        pelvisErr = 0.0f, handErr = 0.0f, footErr = 0.0f;  // the hips, the furthest hand, the furthest foot
+            float        torsoErr = 0.0f;  // degrees: its spine or shoulders off the pose's
         };
 
         constexpr std::uint32_t kPelvisBone = 2, kTorsoBone = 4;  // San Andreas's BONE_PELVIS, BONE_UPPERTORSO
@@ -499,6 +498,14 @@ namespace AhShitRim::TestKit
                 pelvisUp = m * modelUp(byNode);
                 pelvisAt = pelvis->world.translate;
                 out.follower = true;
+                float hips = 0.0f, hands[2]{}, feet[2]{}, torso = 0.0f;
+                if (Riders::DebugContactOf(riding.front(), hips, hands, feet, torso)) {
+                    out.torsoErr = torso;
+                    out.posed = true;
+                    out.pelvisErr = hips * Pose::kMetersPerUnit;
+                    out.handErr = (std::max)(hands[0], hands[1]) * Pose::kMetersPerUnit;
+                    out.footErr = (std::max)(feet[0], feet[1]) * Pose::kMetersPerUnit;
+                }
             }
             out.pelvis = lean(pelvisUp);
             out.pelvisDiff = std::atan2(pelvisUp.Dot(right), pelvisUp.Dot(up)) * kDegrees;
@@ -520,6 +527,8 @@ namespace AhShitRim::TestKit
             float        pelvisDiffMax = 0.0f, pelvisDiffSum = 0.0f, seatDistMax = 0.0f;
             int          diffFrames = 0;  // a homie's (a Skyrim follower's upper body isn't set against CJ's)
             RE::NiPoint3 seatLow, seatHigh;
+            int          posedFrames = 0;  // v43: a follower's frames in San Andreas's passenger pose, and its worst contacts
+            float        pelvisErrMax = 0.0f, handErrMax = 0.0f, footErrMax = 0.0f, torsoErrMax = 0.0f;
 
             void Add(const Lean& a_lean)
             {
@@ -539,6 +548,13 @@ namespace AhShitRim::TestKit
                 pelvisDiffMax = (std::max)(pelvisDiffMax, std::abs(a_lean.pelvisDiff));
                 pelvisDiffSum += std::abs(a_lean.pelvisDiff);
                 seatDistMax = (std::max)(seatDistMax, a_lean.seatOff.Length());
+                if (a_lean.posed) {
+                    posedFrames++;
+                    pelvisErrMax = (std::max)(pelvisErrMax, a_lean.pelvisErr);
+                    handErrMax = (std::max)(handErrMax, a_lean.handErr);
+                    footErrMax = (std::max)(footErrMax, a_lean.footErr);
+                    torsoErrMax = (std::max)(torsoErrMax, a_lean.torsoErr);
+                }
                 seatLow = RE::NiPoint3((std::min)(seatLow.x, a_lean.seatOff.x), (std::min)(seatLow.y, a_lean.seatOff.y), (std::min)(seatLow.z, a_lean.seatOff.z));
                 seatHigh = RE::NiPoint3((std::max)(seatHigh.x, a_lean.seatOff.x), (std::max)(seatHigh.y, a_lean.seatOff.y), (std::max)(seatHigh.z, a_lean.seatOff.z));
             }
@@ -555,6 +571,11 @@ namespace AhShitRim::TestKit
                 a_out.Set("pelvisDiffMean", Round(frames ? pelvisDiffSum / frames : 0.0f, 0.1));
                 a_out.Set("seatSpread", Round(frames ? (seatHigh - seatLow).Length() : 0.0f, 0.01));
                 a_out.Set("seatDistMax", Round(seatDistMax, 0.01));
+                a_out.Set("posedFrames", posedFrames);
+                a_out.Set("pelvisErrMax", Round(pelvisErrMax, 0.01));
+                a_out.Set("handErrMax", Round(handErrMax, 0.01));
+                a_out.Set("footErrMax", Round(footErrMax, 0.01));
+                a_out.Set("torsoErrMax", Round(torsoErrMax, 0.1));
             }
         };
 
@@ -1085,6 +1106,87 @@ namespace AhShitRim::TestKit
                         { "handbrake", (buttons & Protocol::kButtonHandbrake) != 0 }, { "steer", steer } };
                 });
 
+            SkseTestKit::AddCommand("asr.map", "[what] [name]",
+                "Skyrim's world map and the territory map on it. what: state (default: whether the last frame showed the territory map "
+                "(picture), the zones on it, the local map, the map's worldspace, the camera and Tamriel's camera data), open, close; "
+                "markers [match] with where they are on the screen and on the picture (off: the farthest apart, pixels); project x= y= z= (the map camera's screen pixels); cursor <marker> "
+                "(or x= y= z=) puts the menu cursor there; waypoint: the player's own marker",
+                [](Call& a_call) -> Json {
+                    const auto what = a_call.Text("what", "state");
+                    const auto round = [](float a_value) { return std::round(a_value * 10.0f) / 10.0f; };
+                    if (what == "open" || what == "close") {
+                        if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+                            queue->AddMessage(RE::MapMenu::MENU_NAME, what == "open" ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
+                        }
+                        return JsonObject{ { what == "open" ? "opening" : "closing", true } };
+                    }
+                    if (what == "markers") {
+                        JsonArray out;
+                        float     off = 0.0f;  // how far the worst marker stands from its place on the picture, pixels
+                        for (const auto& marker : WorldMap::Markers(a_call.Text("name"))) {
+                            JsonObject entry{ { "name", marker.name }, { "x", round(marker.x) }, { "y", round(marker.y) }, { "z", round(marker.z) }, { "type", marker.type } };
+                            // The same place on the picture, which lies at sea level.
+                            const auto at = WorldMap::Project(marker.x, marker.y, marker.z), flat = WorldMap::Project(marker.x, marker.y, 0.0f);
+                            if (at && flat) {
+                                entry.Set("screenX", round(at->x));
+                                entry.Set("screenY", round(at->y));
+                                entry.Set("pictureX", round(flat->x));
+                                entry.Set("pictureY", round(flat->y));
+                                off = (std::max)(off, std::hypot(at->x - flat->x, at->y - flat->y));
+                            }
+                            out.push_back(entry);
+                        }
+                        return JsonObject{ { "off", round(off) }, { "markers", out } };
+                    }
+                    if (what == "waypoint") {
+                        auto*      player = RE::PlayerCharacter::GetSingleton();
+                        const auto marker = player ? player->GetInfoRuntimeData().playerMapMarker.get() : nullptr;
+                        if (!marker) {
+                            return JsonObject{ { "set", false } };
+                        }
+                        const auto at = marker->GetPosition();
+                        return JsonObject{ { "set", true }, { "x", round(at.x) }, { "y", round(at.y) }, { "z", round(at.z) } };
+                    }
+                    if (what == "project" || what == "cursor") {
+                        RE::NiPoint3 world{ static_cast<float>(a_call.Number("x", 0.0)), static_cast<float>(a_call.Number("y", 0.0)), static_cast<float>(a_call.Number("z", 0.0)) };
+                        if (what == "cursor" && !a_call.Has("x")) {
+                            const auto markers = WorldMap::Markers(a_call.Text("name"));
+                            if (markers.empty()) {
+                                throw Error("no such marker on the open map");
+                            }
+                            world = { markers.front().x, markers.front().y, markers.front().z };
+                        }
+                        const auto at = WorldMap::Project(world.x, world.y, world.z);
+                        if (!at) {
+                            throw Error("the map isn't open, or the point is behind its camera");
+                        }
+                        if (what == "cursor") {
+                            auto* cursor = RE::MenuCursor::GetSingleton();
+                            if (!cursor) {
+                                throw Error("no menu cursor");
+                            }
+                            cursor->GetRuntimeData().cursorPosX = at->x;
+                            cursor->GetRuntimeData().cursorPosY = at->y;
+                        }
+                        return JsonObject{ { "x", round(at->x) }, { "y", round(at->y) }, { "depth", at->depth } };
+                    }
+                    if (what != "state") {
+                        throw Error("what is state, open, close, markers, waypoint, project or cursor");
+                    }
+                    const auto d = WorldMap::DebugState();
+                    JsonObject out{ { "hooked", d.hooked }, { "open", d.open }, { "picture", d.picture }, { "zones", d.zones }, { "rivals", d.rivals },
+                        { "square", JsonObject{ { "shown", !d.title.empty() }, { "title", d.title }, { "line", d.line }, { "places", d.spots } } }, { "pictures", d.pictures },
+                        { "localMap", d.localMap }, { "flat", d.flat }, { "worldSpace", d.worldSpace }, { "state", d.state },
+                        { "camera", JsonObject{ { "x", round(d.cameraX) }, { "y", round(d.cameraY) }, { "z", round(d.cameraZ) } } },
+                        { "forward", JsonObject{ { "x", d.forwardX }, { "y", d.forwardY }, { "z", d.forwardZ } } }, { "north", d.north },
+                        { "data", JsonObject{ { "pitch", d.pitch }, { "min", d.minHeight }, { "max", d.maxHeight }, { "held", d.cameraHeld } } },
+                        { "target", JsonObject{ { "width", d.targetWidth }, { "height", d.targetHeight }, { "format", d.targetFormat } } } };
+                    if (auto* cursor = RE::MenuCursor::GetSingleton()) {
+                        out.Set("cursor", JsonObject{ { "x", round(cursor->GetRuntimeData().cursorPosX) }, { "y", round(cursor->GetRuntimeData().cursorPosY) } });
+                    }
+                    return out;
+                });
+
             SkseTestKit::AddCommand("asr.cheat", "<code>", "Types a cheat code for CJ, as its letters (CPKTNWT blows up every vehicle)", [](Call& a_call) -> Json {
                 RequireCj();
                 std::string code = a_call.Text("code");
@@ -1405,6 +1507,40 @@ namespace AhShitRim::TestKit
                     return JsonObject{ { "ref", SkseTestKit::FormId(hurt->GetFormID()) }, { "dead", hurt->IsDead() } };
                 });
 
+            SkseTestKit::AddCommand("asr.damage", "<amount> [ref=<ref>] [follower=<n>]",
+                "Takes amount off an actor's health (ref) as Skyrim's own damage does (DamageActorValue: no attacker, no hit), and answers with what "
+                "is left. follower=<n> takes it off the nth (from 0, lowest form id first) of CJ's crew following him",
+                [](Call& a_call) -> Json {
+                    RE::Actor* actor = nullptr;
+                    if (a_call.Has("follower")) {
+                        std::vector<RE::Actor*> crew;
+                        if (auto* processes = RE::ProcessLists::GetSingleton()) {
+                            for (auto& handle : processes->highActorHandles) {
+                                auto found = handle.get();
+                                if (found && Homies::IsHomie(found.get()) && found->IsPlayerTeammate() && !found->IsDead()) {
+                                    crew.push_back(found.get());
+                                }
+                            }
+                        }
+                        std::sort(crew.begin(), crew.end(), [](const RE::Actor* x, const RE::Actor* y) { return x->GetFormID() < y->GetFormID(); });
+                        const auto n = static_cast<std::size_t>(a_call.Number("follower"));
+                        if (n >= crew.size()) {
+                            throw Error(std::format("{} follow CJ: no follower {}", crew.size(), n));
+                        }
+                        actor = crew[n];
+                    } else {
+                        auto* ref = SkseTestKit::FindRef(a_call.Text("ref"));
+                        actor = ref ? ref->As<RE::Actor>() : nullptr;
+                    }
+                    if (!actor) {
+                        throw Error("ref is an actor");
+                    }
+                    auto* values = actor->AsActorValueOwner();
+                    values->DamageActorValue(RE::ActorValue::kHealth, static_cast<float>(a_call.Number("amount")));
+                    return JsonObject{ { "ref", SkseTestKit::FormId(actor->GetFormID()) }, { "health", Round(values->GetActorValue(RE::ActorValue::kHealth), 1.0) },
+                        { "dead", actor->IsDead() } };
+                });
+
             SkseTestKit::AddCommand("asr.stray", "[metres]",
                 "Puts CJ's first follower metres (70) behind the player, as a car ride or a sprint leaves one: the regroup should bring him "
                 "back near CJ, and he walks up. Answers with how far he was put",
@@ -1423,7 +1559,9 @@ namespace AhShitRim::TestKit
                 "is sampled (a follower's upper body isn't set against CJ's: homieLeanMax and diff stay 0): the "
                 "most each of CJ, the homie, his pelvis and the vehicle leaned, how far the homie's upper body was off CJ's (diff) and "
                 "his pelvis off the vehicle's roll (pelvisDiff), at most and on average, "
-                "how far his pelvis moved on the seat and the furthest it was from it (seatSpread, seatDistMax, metres). hold: the stick stays held after (a screenshot in the turn) till the next asr.ride",
+                "how far his pelvis moved on the seat and the furthest it was from it (seatSpread, seatDistMax, metres), and for a follower in "
+                "San Andreas's passenger pose its frames so (posedFrames) and how far its hips, hands and feet got from that pose's "
+                "(pelvisErrMax, handErrMax, footErrMax, metres; torsoErrMax, degrees). hold: the stick stays held after (a screenshot in the turn) till the next asr.ride",
                 [](Call& a_call) -> Step {
                     RequireCj();
                     const auto pose = CjPose();
@@ -1458,7 +1596,9 @@ namespace AhShitRim::TestKit
                 "(positive right): the vehicle by its seat's up (a bike's lean matrix, as it's drawn), CJ's and the homie's upper "
                 "bodies by the upper torso bone, the homie's pelvis by its bone's up (pelvisDiff: off the seat's), all across the "
                 "vehicle; diff: the homie's upper body off CJ's; where his pelvis bone sits in the seat's frame (seatRight, "
-                "seatForward, seatUp, seatDist), metres",
+                "seatForward, seatUp, seatDist), metres; posed: a follower in San Andreas's passenger pose, and how far its hips, "
+                "furthest hand and furthest foot are from that pose's (pelvisErr, handErr, footErr, metres) and its spine or shoulders "
+                "(torsoErr, degrees)",
                 [](Call&) -> Json {
                     RequireCj();
                     const auto lean = LeanNow();
@@ -1470,12 +1610,43 @@ namespace AhShitRim::TestKit
                         { "diff", lean->follower ? Json() : Json(Round(std::abs(lean->homie - lean->cj), 0.1)) }, { "pelvis", Round(lean->pelvis, 0.1) },
                         { "pelvisDiff", Round(std::abs(lean->pelvisDiff), 0.1) }, { "seatRight", Round(lean->seatOff.x, 0.01) },
                         { "seatForward", Round(lean->seatOff.y, 0.01) }, { "seatUp", Round(lean->seatOff.z, 0.01) },
-                        { "seatDist", Round(lean->seatOff.Length(), 0.01) }, { "follower", lean->follower }, { "ref", SkseTestKit::FormId(lean->ref) } };
+                        { "seatDist", Round(lean->seatOff.Length(), 0.01) }, { "follower", lean->follower }, { "posed", lean->posed },
+                        { "pelvisErr", Round(lean->pelvisErr, 0.01) }, { "handErr", Round(lean->handErr, 0.01) }, { "footErr", Round(lean->footErr, 0.01) },
+                        { "torsoErr", Round(lean->torsoErr, 0.1) }, { "ref", SkseTestKit::FormId(lean->ref) } };
+                });
+
+            SkseTestKit::AddCommand("asr.backup", "[most=<n>]",
+                "The homies who come when CJ fights on Grove Street's turf: how many help now (helping), hang about after (after), the calls so far "
+                "(calls), whether one is on (out), who fights CJ (people, and anything else but small animals; animals, the small ones), whether he stands on green ground (ours) and how many homies ride with him (riding). most= sets how "
+                "many come at the most ([Crew] BackupHomies; 0 for nobody) and forgets the rest between calls and the count",
+                [](Call& a_call) -> Json {
+                    if (a_call.Has("most")) {
+                        Homies::DebugBackupMost(static_cast<int>(a_call.Number("most", 3.0)));
+                    }
+                    const auto now = Homies::DebugBackupNow();
+                    int        riding = 0;
+                    if (auto* lists = RE::ProcessLists::GetSingleton()) {
+                        for (auto& handle : lists->highActorHandles) {
+                            const auto actor = handle.get();
+                            riding += actor && Homies::IsHomie(actor.get()) && Homies::DebugProbeOf(actor.get()).rides ? 1 : 0;
+                        }
+                    }
+                    return JsonObject{ { "helping", now.helping }, { "after", now.after }, { "calls", now.calls }, { "out", now.out }, { "people", now.people },
+                        { "animals", now.animals }, { "ours", now.ours }, { "riding", riding }, { "following", Homies::DebugCount(true) }, { "about", Homies::DebugCount(false) },
+                        { "help", SaHud::DebugHelp() } };
+                });
+
+            SkseTestKit::AddCommand("asr.stroll", "",
+                "Every homie standing about is due a stroll now (one in four of a group at a time sets off); answers with who strolls and how many did",
+                [](Call&) -> Json {
+                    Homies::DebugStrollNow();
+                    const auto feet = Homies::DebugFeetNow();
+                    return JsonObject{ { "strolling", feet.strolling }, { "strolls", feet.strolls }, { "about", Homies::DebugCount(false) } };
                 });
 
             SkseTestKit::AddCommand("asr.crewstats", "[reset=<bool>]",
                 "The crew's counters since the last reset: Skyrim subtitles of theirs taken off and voice handles stopped (Hush), puts "
-                "of the follow package, gear taken off, and everyone a follower has had as his target (targeted, refs)",
+                "of the follow package, gear taken off, and everyone a homie has had as his target (targeted, refs)",
                 [](Call& a_call) -> Json {
                     const auto stats = Homies::DebugStatsOf(a_call.Flag("reset", false));
                     JsonArray  targeted;
@@ -1489,7 +1660,7 @@ namespace AhShitRim::TestKit
                         { "gearStripped", stats.gearStripped }, { "drawnFrames", stats.drawnFrames }, { "fistsFrames", stats.fistsFrames },
                         { "unwaited", stats.unwaited }, { "shots", stats.shots }, { "hits", stats.hits },
                         { "hitShare", stats.shots ? Round(static_cast<double>(stats.hits) / stats.shots, 0.01) : 0.0 }, { "targetedDead", dead }, { "targeted", std::move(targeted) }, { "following", Homies::DebugCount(true) },
-                        { "about", Homies::DebugCount(false) } };
+                        { "about", Homies::DebugCount(false) }, { "immortal", Homies::Immortal() } };
                 });
 
             SkseTestKit::AddCommand("asr.crewleft", "[metres=<m>] [make=<bool>]",
@@ -1990,6 +2161,44 @@ namespace AhShitRim::TestKit
                     };
                 });
 
+            SkseTestKit::AddCommand("asr.salog", "[lines] [match=<regex>]",
+                "The last lines (default 20) of San Andreas's AhShitRim.log, only those matching when match= is given, as the kit's log does for Skyrim's; "
+                "for what only San Andreas says (the line CJ has said: 'scenes: CJ shouts (...), bank 700 sound 63')",
+                [](Call& a_call) -> Json {
+                    const auto path = SaLogPath();
+                    if (path.empty()) {
+                        throw Error("San Andreas isn't attached to the link: no log to read");
+                    }
+                    std::ifstream in(path, std::ios::binary);
+                    if (!in) {
+                        throw Error(std::format("can't read {}", path.string()));
+                    }
+                    std::vector<std::string> lines;
+                    for (std::string line; std::getline(in, line);) {
+                        if (!line.empty() && line.back() == '\r') {
+                            line.pop_back();
+                        }
+                        lines.push_back(std::move(line));
+                    }
+                    const auto count = static_cast<std::size_t>((std::max)(1.0, a_call.Number("lines", 20.0)));
+                    std::optional<std::regex> pattern;
+                    if (a_call.Has("match")) {
+                        try {
+                            pattern = std::regex(a_call.Text("match"), std::regex::ECMAScript);
+                        } catch (const std::regex_error& e) {
+                            throw Error(std::format("bad match regex: {}", e.what()));
+                        }
+                    }
+                    JsonArray out;
+                    for (auto it = lines.rbegin(); it != lines.rend() && out.size() < count; ++it) {
+                        if (!pattern || std::regex_search(*it, *pattern)) {
+                            out.emplace_back(*it);
+                        }
+                    }
+                    std::ranges::reverse(out);
+                    return JsonObject{ { "file", path.string() }, { "lines", Json(std::move(out)) } };
+                });
+
             SkseTestKit::AddCommand("asr.equipshout", "<form>",
                 "Equips a shout the player knows (its form id, hex) as its power, as the favourites menu does; the console has no command for it",
                 [](Call& a_call) -> Json {
@@ -2370,6 +2579,166 @@ namespace AhShitRim::TestKit
                     };
                 });
 
+            SkseTestKit::AddCommand("asr.tune", "<what> <value> [which=<1|2>]",
+                "Tunes the vehicle CJ drives as the \\ menu does (v41): what is colour <0..125> [which=1|2], paintjob <n|none>, on <part id> and off <part id> "
+                "(San Andreas upgrade model ids, 1000 to 1193). Answers with the upgrades and paint job San Andreas reports now",
+                [](Call& a_call) -> Json {
+                    RequireCj();
+                    const auto what = a_call.Text("what");
+                    const auto value = a_call.Text("value");
+                    const auto number = [&] { return static_cast<unsigned>(std::stoul(value, nullptr, 0)); };
+                    if (what == "colour") {
+                        PlayerSync::RequestTune(Protocol::kTuneColour, static_cast<std::uint8_t>(number()), a_call.Number("which", 1.0) == 2.0 ? 1 : 0);
+                    } else if (what == "paintjob") {
+                        PlayerSync::RequestTune(Protocol::kTunePaintJob, value == "none" ? Protocol::kTunePaintJobNone : static_cast<std::uint8_t>(number()));
+                    } else if (what == "on" || what == "off") {
+                        const auto part = number();
+                        PlayerSync::RequestTune(what == "on" ? Protocol::kTunePartOn : Protocol::kTunePartOff, static_cast<std::uint8_t>(part & 0xFF),
+                            static_cast<std::uint8_t>(part >> 8));
+                    } else {
+                        throw Error("asr.tune colour, paintjob, on or off");
+                    }
+                    return JsonObject{ { "asked", what + " " + value } };
+                });
+
+            SkseTestKit::AddCommand("asr.tuning", "",
+                "The tuning San Andreas reports for the vehicle CJ drives (v41): its colours, the upgrade parts it wears (San Andreas model ids), its "
+                "paint job (-1 none) and how many paint jobs its model has",
+                [](Call&) -> Json {
+                    RequireCj();
+                    const auto pose = CjPose();
+                    if (!pose || (pose->flags & Protocol::kPlayerInVehicle) == 0) {
+                        return JsonObject{ { "driving", false } };
+                    }
+                    JsonArray upgrades;
+                    for (const auto part : pose->vehicleUpgrades) {
+                        if (part) {
+                            upgrades.emplace_back(static_cast<double>(part));
+                        }
+                    }
+                    return JsonObject{ { "driving", true }, { "model", pose->vehicleModel }, { "colour1", pose->vehicleColours[0] }, { "colour2", pose->vehicleColours[1] },
+                        { "upgrades", std::move(upgrades) }, { "paintJob", pose->paintJob == Protocol::kTunePaintJobNone ? -1 : static_cast<int>(pose->paintJob) },
+                        { "paintJobs", pose->paintJobs & Protocol::kPaintJobsCount },
+                        { "hydraulics", (pose->paintJobs & Protocol::kPaintJobsHydraulics) != 0 } };
+                });
+
+            SkseTestKit::AddCommand("asr.menu", "[goto=<row>] [index=<n>]",
+                "The \\ menu as it shows now: whether it is open, its page's title, each row (the highlighted one with a '>', a greyed one in brackets) and "
+                "the help box's reason for the highlighted row if it can't be used. goto puts the highlight on the row of that name first (index: the nth "
+                "row from 0), as a player scrolling to it would",
+                [](Call& a_call) -> Json {
+                    const auto row = a_call.Text("goto", "");
+                    if (!row.empty() || a_call.Number("index", -1.0) >= 0.0) {
+                        if (!DebugMenu::DebugSelect(row, static_cast<std::size_t>((std::max)(0.0, a_call.Number("index", 0.0))))) {
+                            throw Error("the menu isn't open, or has no such row");
+                        }
+                    }
+                    const auto view = DebugMenu::DebugShow();
+                    JsonArray  rows;
+                    for (const auto& row : view.rows) {
+                        rows.emplace_back(row);
+                    }
+                    return JsonObject{ { "open", view.open }, { "title", view.title }, { "rows", std::move(rows) }, { "selected", view.selected },
+                        { "depth", view.depth }, { "why", view.help } };
+                });
+
+            SkseTestKit::AddCommand("asr.outfit", "",
+                "What CJ wears over the clothes San Andreas starts him in (v42, the \\ menu's wardrobe), as Skyrim keeps it for the co-save: each as "
+                "\"<clothes part> <texture name>\" (part 0 torso, 1 hair, 2 legs, 3 shoes, 13 chains, 14 watches, 15 glasses, 16 hats), and how many "
+                "clothes the install's shops list",
+                [](Call&) -> Json {
+                    JsonArray worn;
+                    for (const auto& entry : Wardrobe::DebugOutfit()) {
+                        worn.emplace_back(entry);
+                    }
+                    return JsonObject{ { "worn", std::move(worn) }, { "catalogue", Wardrobe::Clothes().Size() } };
+                });
+
+            SkseTestKit::AddCommand("asr.garage", "",
+                "CJ's garage (v45, the \\ menu's): how many places are taken, and each taken one's number, model, colours, paint job (-1 none) and "
+                "upgrade parts; who CJ should look like (character, \"CJ\" himself) and who San Andreas has him as (looksLike)",
+                [](Call&) -> Json {
+                    JsonArray places;
+                    for (std::size_t i = 0; i < Garage::kPlaces; i++) {
+                        const auto& car = Garage::All().At(i);
+                        if (!car.model) {
+                            continue;
+                        }
+                        JsonArray parts;
+                        for (const auto part : car.upgrades) {
+                            if (part) {
+                                parts.emplace_back(static_cast<double>(part));
+                            }
+                        }
+                        places.emplace_back(JsonObject{ { "place", i + 1 }, { "model", car.model }, { "colour1", car.colours[0] }, { "colour2", car.colours[1] },
+                            { "paintJob", car.paintJob == Protocol::kTunePaintJobNone ? -1 : static_cast<int>(car.paintJob) }, { "upgrades", std::move(parts) } });
+                    }
+                    Protocol::PlayerState pose{};
+                    const bool            posed = LinkService::Get().ReadPlayer(pose);
+                    return JsonObject{ { "count", Garage::All().Count() }, { "places", std::move(places) }, { "character", Characters::LabelOf(Wardrobe::Character()) },
+                        { "looksLike", posed ? Json(Characters::LabelOf(pose.character == Protocol::kSkinCj ? Characters::kNobody : pose.character)) : Json() } };
+                });
+
+            SkseTestKit::AddTask("asr.burn", "[seconds]",
+                "Skyrim's fire (Flames, twice a second) on the player for seconds (3) while CJ has it: whether Skyrim's fire effect was on the "
+                "player (inSkyrim), whether San Andreas had CJ on fire at any time (burned), whether he sat in a vehicle at the end, and its health "
+                "then (1000 new)",
+                [](Call& a_call) -> Step {
+                    RequireCj();
+                    struct Run
+                    {
+                        double next = 0.0;
+                        bool   inSkyrim = false, burned = false;
+                    };
+                    const double seconds = a_call.Number("seconds", 3.0);
+                    a_call.DefaultTimeout(seconds * 2.0 + 20.0);
+                    return [seconds, run = std::make_shared<Run>()](Call& a_call) -> std::optional<Json> {
+                        auto* player = RE::PlayerCharacter::GetSingleton();
+                        if (a_call.Seconds() >= run->next && a_call.Seconds() < seconds) {
+                            run->next = a_call.Seconds() + 0.5;
+                            if (!Projectiles::DebugFire(player)) {
+                                throw Error("nobody near to cast it");
+                            }
+                        }
+                        run->inSkyrim = run->inSkyrim || Vitals::DebugBurning(player);
+                        Protocol::PlayerState pose{};
+                        const bool            posed = LinkService::Get().ReadPlayer(pose) && pose.handover == PlayerSync::DebugHandover();
+                        run->burned = run->burned || (posed && (pose.flags & Protocol::kPlayerOnFire) != 0);
+                        if (a_call.Seconds() < seconds + 1.0) {
+                            return std::nullopt;  // San Andreas's answer takes a few frames
+                        }
+                        const auto slot = DrivenSlot();
+                        return JsonObject{ { "inSkyrim", run->inSkyrim }, { "burned", run->burned }, { "inVehicle", slot.has_value() },
+                            { "carHealth", slot ? Json(g_seen[*slot].health) : Json() } };
+                    };
+                });
+
+            SkseTestKit::AddCommand("asr.arms", "",
+                "CJ's weapons as San Andreas reports them: the type in his hands (weapon, 0 fists), the types he carries and their rounds, in the same order",
+                [](Call&) -> Json {
+                    RequireCj();
+                    const auto pose = CjPose();
+                    if (!pose) {
+                        throw Error("no pose of CJ's yet");
+                    }
+                    JsonArray types, rounds;
+                    for (const auto& entry : pose->loadout) {
+                        if (entry.type) {
+                            types.emplace_back(static_cast<double>(entry.type));
+                            rounds.emplace_back(static_cast<double>(entry.ammo));
+                        }
+                    }
+                    return JsonObject{ { "weapon", pose->weaponType }, { "types", std::move(types) }, { "rounds", std::move(rounds) } };
+                });
+
+            SkseTestKit::AddCommand("asr.models", "",
+                "What Skyrim has built of San Andreas's models: how many (each homie draws a copy of his own), how many textures they use and their "
+                "pixels' bytes (copies share them)",
+                [](Call&) -> Json {
+                    const auto counts = ModelView::DebugCounts();
+                    return JsonObject{ { "models", counts.models }, { "textures", counts.textures }, { "bytes", counts.textureBytes } };
+                });
+
             SkseTestKit::AddTask("asr.give", "<weapon> [ammo=<n>]",
                 "Gives CJ a weapon by San Andreas's weapon type (22 pistol, 25 shotgun, 31 M4...) with ammo rounds (default 500); answers with "
                 "his loadout once San Andreas has the gift",
@@ -2528,10 +2897,12 @@ namespace AhShitRim::TestKit
             // (hud/SkyrimMessages: counts since the game started, the last of each).
             SkseTestKit::AddCommand("asr.hud", "",
                 "San Andreas's zone name, vehicle name and help box as drawn last frame (text, alpha 0 to 1, phase), and Skyrim's HUD messages "
-                "restyled or hidden so far (zones, helps, hidden, the last of each and the rule it went by), and the player's Skyrim location",
+                "restyled or hidden so far (zones, helps, hidden, the last of each and the rule it went by), the quests with targets (questsRunning) and "
+                "those on the radar (questsShown), and the player's Skyrim location",
                 [](Call&) -> Json {
                     const auto text = SaHud::DebugTexts();
                     const auto counts = SkyrimMessages::DebugCounted();
+                    const auto quests = RadarScene::DebugQuestCount();
                     auto*      player = RE::PlayerCharacter::GetSingleton();
                     auto*      location = player ? player->GetCurrentLocation() : nullptr;
                     std::string where = location && location->GetName() ? location->GetName() : "";
@@ -2540,7 +2911,7 @@ namespace AhShitRim::TestKit
                         { "help", text.help }, { "helpAlpha", Round(text.helpAlpha) }, { "zones", counts.zones }, { "helps", counts.helps },
                         { "hidden", counts.hidden }, { "lastZone", counts.lastZone }, { "lastHelp", counts.lastHelp },
                         { "lastHidden", counts.lastHidden }, { "lastRule", counts.lastRule }, { "kept", counts.kept }, { "lastKept", counts.lastKept },
-                        { "restyled", SkyrimMessages::Restyled() }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
+                        { "restyled", SkyrimMessages::Restyled() }, { "questsRunning", quests.running }, { "questsShown", quests.shown }, { "location", where }, { "cj", PlayerSync::DebugOwned() } };
                 });
 
             SkseTestKit::AddCommand("asr.restyle", "[on=<bool>]",
@@ -2555,6 +2926,13 @@ namespace AhShitRim::TestKit
                     auto* const dialogue = prefs ? prefs->GetSetting("bDialogueSubtitles:Interface") : nullptr;
                     return JsonObject{ { "on", SkyrimMessages::Restyled() }, { "generalSubtitles", general && general->GetBool() },
                         { "dialogueSubtitles", dialogue && dialogue->GetBool() } };
+                });
+
+            SkseTestKit::AddCommand("asr.cleo", "[on=<bool>]",
+                "[Experimental] CleoScripts: whether San Andreas runs the player's CLEO scripts while CJ has the player; on= sets it until the "
+                "game closes. Answers it as it is now",
+                [](Call& a_call) -> Json {
+                    return JsonObject{ { "on", PlayerSync::DebugCleoScripts(a_call.Has("on") ? (a_call.Flag("on") ? 1 : 0) : -1) } };
                 });
 
             SkseTestKit::AddCommand("asr.rename", "<ref> <name...>",
@@ -3181,12 +3559,15 @@ namespace AhShitRim::TestKit
                     return JsonObject{ { "count", static_cast<double>(out.size()) }, { "benches", Json(std::move(out)) } };
                 });
 
-            SkseTestKit::AddCommand("asr.answer", "[button]",
+            SkseTestKit::AddCommand("asr.answer", "[button] [ifOpen=true]",
                 "Answers Skyrim's open message box with the button of that text (Yes), as a click on it does (alchemy's \"Quit alchemy?\"); "
-                "the kit's keys and pad don't reach a message box",
+                "the kit's keys and pad don't reach a message box. ifOpen: with none open it passes (a prompt that may come, Survival Mode's)",
                 [](Call& a_call) -> Json {
                     auto*      box = RE::MessageBoxMenu::GetCurrentMessageBoxData();
                     const auto text = a_call.Text("button", "Yes");
+                    if (!box && a_call.Flag("ifOpen", false)) {
+                        return JsonObject{ { "box", Json() }, { "button", Json() } };
+                    }
                     if (!box) {
                         throw Error("no message box open");
                     }
@@ -3546,6 +3927,291 @@ namespace AhShitRim::TestKit
                         g_victims.clear();
                     }
                     return out;
+                });
+
+            // Grove Street's turf (player/Turf.h): what it holds, one place in detail, taking a place or letting it all go.
+            // scenarios/turf.json drives it.
+            SkseTestKit::AddCommand("asr.turf", "[location] [take=<bool>] [attack=<bool>] [clear=<bool>] [days=<n>] [hours=<n>] [fresh=<bool>]",
+                "Grove Street's turf: how many places there are to take, the zones and places held, the green squares (squares: the zones held, and of the rest the "
+                "cities by a Thane title and the gaps filled), and the help box's text. With a "
+                "location (its name, a form id, or here: the player's) that place too: its zone, map marker, cleared, held, NeverResets "
+                "on all its encounter zones, whose it was, and the living and dead actors in the player's cell. take=true takes it as if CJ "
+                "had cleared it, attack=true starts a counter-attack on its zone (it has to be held) as the clock would, clear=true lets every zone "
+                "go first, and every Thane title (asr.crew thanes=-1 has the game's own back), days= and hours= move Skyrim's clock that long on (the attack clock runs on it while CJ has the player), fresh=true has "
+                "the crew's spots fill in view for 3 s (as after a handover). With homies, the crew's homies made (standing and following), and "
+                "attack: the counter-attack on now (its place, zone, game hours left, whether CJ is near enough for the waves, how many of "
+                "how many came and how many of them stand), the hours to the next one, the seconds of play it takes too (rest) and the zone attacked last",
+                [](Call& a_call) -> Json {
+                    if (a_call.Flag("clear", false)) {
+                        Turf::DebugClear();
+                    }
+                    if (a_call.Flag("fresh", false)) {
+                        Homies::DebugFresh();
+                    }
+                    auto* calendar = RE::Calendar::GetSingleton();
+                    if (a_call.Has("days") || a_call.Has("hours")) {
+                        if (!calendar || !calendar->gameDaysPassed) {
+                            throw Error("no calendar yet");
+                        }
+                        const double days = (a_call.Has("days") ? a_call.Number("days") : 0.0) + (a_call.Has("hours") ? a_call.Number("hours") / 24.0 : 0.0);
+                        if (days <= 0.0 || days > 400.0) {
+                            throw Error("days and hours together go from just over 0 to 400 days");
+                        }
+                        // Skyrim works the days passed out of its own running total (rawDaysPassed) every frame, so a jump has to
+                        // move that and nothing else: with the days passed or the hour moved too it was counted twice, or taken back
+                        // over midnight. The hour of day stays where it was (the days passed move, as a wait's would).
+                        calendar->rawDaysPassed += static_cast<float>(days);
+                    }
+                    const auto describe = [](const Turf::DebugPlace& a_place) {
+                        JsonArray bases;
+                        for (const auto base : a_place.bases) {
+                            bases.push_back(SkseTestKit::FormId(base));
+                        }
+                        return JsonObject{ { "location", SkseTestKit::FormId(a_place.location) }, { "name", a_place.name },
+                            { "zone", JsonArray{ a_place.zone.x, a_place.zone.y } },
+                            { "marker", JsonArray{ Round(a_place.marker.x, 1.0), Round(a_place.marker.y, 1.0), Round(a_place.marker.z, 1.0) } },
+                            { "cleared", a_place.cleared }, { "held", a_place.held }, { "neverResets", a_place.neverResets },
+                            { "encounterZones", a_place.encounterZones }, { "bases", std::move(bases) } };
+                    };
+                    auto*      player = RE::PlayerCharacter::GetSingleton();
+                    JsonObject out;
+                    if (const auto spec = a_call.Text("location"); !spec.empty()) {
+                        RE::BGSLocation* location = nullptr;
+                        if (spec == "here") {
+                            location = player ? player->GetCurrentLocation() : nullptr;
+                        } else if (spec.starts_with("0x")) {
+                            RE::FormID id = 0;
+                            const auto [end, error] = std::from_chars(spec.data() + 2, spec.data() + spec.size(), id, 16);
+                            location = error == std::errc{} ? RE::TESForm::LookupByID<RE::BGSLocation>(id) : nullptr;
+                        } else if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                            for (auto* candidate : data->GetFormArray<RE::BGSLocation>()) {
+                                if (candidate && candidate->GetName() && spec == candidate->GetName()) {
+                                    location = candidate;
+                                    break;
+                                }
+                            }
+                        }
+                        // Inside a place (a mine's own sub-location), the takeable one it's in.
+                        Turf::DebugPlace place;
+                        while (location && !Turf::DebugFind(location->GetFormID(), place)) {
+                            location = location->parentLoc;
+                        }
+                        if (!location) {
+                            throw Error(std::format("no takeable place {}", spec));
+                        }
+                        if (a_call.Flag("take", false)) {
+                            Turf::Taken taken{};
+                            Turf::DebugTake(location->GetFormID(), taken);
+                            out["taken"] = taken == Turf::Taken::Zone ? "zone" : taken == Turf::Taken::Place ? "place" : "already";
+                            Turf::DebugFind(location->GetFormID(), place);
+                        }
+                        if (a_call.Flag("attack", false)) {
+                            if (!Turf::DebugStartAttack(location->GetFormID())) {
+                                throw Error(std::format("{} isn't held: take it first", place.name));
+                            }
+                        }
+                        out["place"] = describe(place);
+                        int   alive = 0, dead = 0;
+                        auto* cell = player ? player->GetParentCell() : nullptr;
+                        if (cell) {
+                            cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+                                auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
+                                if (actor && actor != player && !actor->IsDisabled()) {
+                                    (actor->IsDead() ? dead : alive)++;
+                                }
+                                return RE::BSContainer::ForEachResult::kContinue;
+                            });
+                        }
+                        out["cell"] = cell && cell->GetFormEditorID() ? Json(std::string(cell->GetFormEditorID())) : Json(nullptr);
+                        out["alive"] = alive;
+                        out["dead"] = dead;
+                    }
+                    JsonArray held;
+                    std::vector<Turf::Zone> zones;
+                    for (const auto& place : Turf::DebugHeld()) {
+                        if (std::ranges::none_of(zones, [&](const Turf::Zone& a_z) { return a_z.x == place.zone.x && a_z.y == place.zone.y; })) {
+                            zones.push_back(place.zone);
+                        }
+                        held.push_back(describe(place));
+                    }
+                    out["places"] = Turf::DebugPlaceCount();
+                    out["zones"] = static_cast<int>(zones.size());
+                    out["held"] = std::move(held);
+                    out["squares"] = static_cast<int>(Turf::Squares().size());
+                    out["rivals"] = static_cast<int>(Turf::Rivals().size());
+                    out["cities"] = Turf::DebugPainted(Turf::Paint::City);
+                    out["gaps"] = Turf::DebugPainted(Turf::Paint::Gap);
+                    const auto squares = Turf::Squares();
+                    out["attackedSquares"] = static_cast<int>(std::ranges::count_if(squares, [](const Turf::Square& a_square) { return a_square.attacked; }));
+                    const auto attack = Turf::DebugAttackNow();
+                    JsonArray  them;  // theirs standing: whom they fight, and how many homies see them (of about), the nearest's distance
+                    for (const auto id : attack.standing) {
+                        auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                        if (!actor) {
+                            continue;
+                        }
+                        const auto sights = Homies::DebugSightsOf(actor);
+                        double     nearest = -1.0;
+                        int        see = 0, aim = 0;
+                        for (const auto& sight : sights) {
+                            nearest = nearest < 0.0 ? sight.metres : (std::min)(nearest, static_cast<double>(sight.metres));
+                            see += sight.sees ? 1 : 0;
+                            aim += sight.targets ? 1 : 0;
+                        }
+                        auto* target = actor->GetActorRuntimeData().currentCombatTarget.get().get();
+                        auto* player = RE::PlayerCharacter::GetSingleton();
+                        const auto* arms = actor->GetEquippedObject(false);
+                        them.emplace_back(JsonObject{ { "ref", SkseTestKit::FormId(id) }, { "inCombat", actor->IsInCombat() },
+                            { "target", target ? (target == player ? std::string("player") : Homies::IsHomie(target) ? std::string("homie") : SkseTestKit::FormId(target->GetFormID())) : std::string() },
+                            { "metresToCj", Round(actor->GetPosition().GetDistance(player->GetPosition()) * Pose::kMetersPerUnit) },
+                            { "metresToHomie", Round(nearest) }, { "seenBy", see }, { "targetOf", aim }, { "health", Round(actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth)) }, { "arms", arms ? std::string(arms->GetName()) : std::string() },
+                            { "at", JsonArray{ std::round(actor->GetPositionX()), std::round(actor->GetPositionY()), std::round(actor->GetPositionZ()) } } });
+                    }
+                    out["attack"] = JsonObject{ { "on", attack.on }, { "location", SkseTestKit::FormId(attack.location) }, { "name", attack.name },
+                        { "zone", JsonArray{ attack.zone.x, attack.zone.y } }, { "hoursLeft", Round(attack.hoursLeft) },
+                        { "hoursToNext", Round(attack.hoursToNext) }, { "fighting", attack.fighting }, { "waves", attack.waves },
+                        { "launched", attack.launched }, { "alive", attack.alive }, { "toBring", attack.toBring }, { "made", attack.made }, { "them", std::move(them) },
+                        { "ground", attack.ground }, { "broughtBack", attack.broughtBack }, { "farthest", Round(attack.farthest) },
+                        { "last", !attack.recent.empty() ? Json(JsonArray{ attack.recent.front().x, attack.recent.front().y }) : Json() }, { "rest", Round(attack.rest) },
+                        { "blip", Turf::Attacked() ? Json(Turf::Attacked()->name) : Json() } };
+                    out["homies"] = Homies::DebugCount(false);
+                    const auto feet = Homies::DebugFeetNow();
+                    JsonArray each;
+                    for (const auto& line : feet.each) {
+                        each.emplace_back(line);
+                    }
+                    out["feet"] = JsonObject{ { "each", std::move(each) }, { "apart", Round(feet.apart) }, { "walking", feet.walking }, { "walks", feet.walks }, { "arrived", feet.arrived },
+                        { "atPost", feet.atPost }, { "strolling", feet.strolling }, { "strolls", feet.strolls },
+                        { "lastStroll", Round(feet.lastStroll) } };
+                    out["help"] = SaHud::DebugHelp();
+                    out["daysPassed"] = calendar ? Json(calendar->GetDaysPassed()) : Json(nullptr);
+                    return out;
+                });
+
+            // A spike for turf (docs/DESIGN.md, Grove Street crew, "No reset"): can a cleared place be kept from resetting at
+            // runtime, and made to reset again? scenarios/turf-noreset.json drives it.
+            SkseTestKit::AddCommand("asr.turf.noreset", "<location> [on=<bool>] [cleared=<bool>] [persist=<bool>] [days=<n>]",
+                "A location (its name, a form id, or here: the player's) with its encounter zones (every zone whose location is it or one "
+                "inside it, and the player's cell's when the cell is inside it): each zone's NeverResets flag and times. on= sets or "
+                "clears NeverResets on them, cleared= marks the location cleared or not, persist=true marks what changed for the save "
+                "(the forms' change flags; NeverResets is lost on a load even so), days= moves Skyrim's clock that many days on first. "
+                "With the player's cell (its zone, detach time) and the living and dead actors in it, the game's hours and the respawn settings",
+                [](Call& a_call) -> Json {
+                    auto*      player = RE::PlayerCharacter::GetSingleton();
+                    const auto spec = a_call.Text("location");
+                    RE::BGSLocation* location = nullptr;
+                    if (spec == "here") {
+                        location = player ? player->GetCurrentLocation() : nullptr;
+                    } else if (spec.starts_with("0x")) {
+                        RE::FormID id = 0;
+                        const auto [end, error] = std::from_chars(spec.data() + 2, spec.data() + spec.size(), id, 16);
+                        location = error == std::errc{} ? RE::TESForm::LookupByID<RE::BGSLocation>(id) : nullptr;
+                    } else if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                        for (auto* candidate : data->GetFormArray<RE::BGSLocation>()) {
+                            if (candidate && candidate->GetName() && spec == candidate->GetName()) {
+                                location = candidate;
+                                break;
+                            }
+                        }
+                    }
+                    if (!location) {
+                        throw Error(std::format("no location {}", spec));
+                    }
+                    auto* calendar = RE::Calendar::GetSingleton();
+                    if (a_call.Has("days")) {
+                        if (!calendar || !calendar->gameDaysPassed) {
+                            throw Error("no calendar yet");
+                        }
+                        const double days = a_call.Number("days");
+                        if (days <= 0.0 || days > 400.0) {
+                            throw Error("days goes from just over 0 to 400");
+                        }
+                        calendar->gameDaysPassed->value += static_cast<float>(days);
+                    }
+                    const bool persist = a_call.Flag("persist", false);
+                    auto*      cell = player ? player->GetParentCell() : nullptr;
+
+                    std::vector<RE::BGSEncounterZone*> zones;
+                    const auto inside = [&](RE::BGSLocation* a_of) { return a_of && (a_of == location || location->IsChild(a_of)); };
+                    if (auto* data = RE::TESDataHandler::GetSingleton()) {
+                        for (auto* zone : data->GetFormArray<RE::BGSEncounterZone>()) {
+                            if (zone && inside(zone->data.location)) {
+                                zones.push_back(zone);
+                            }
+                        }
+                    }
+                    auto* cellZone = cell ? cell->extraList.GetEncounterZone() : nullptr;
+                    if (cellZone && std::ranges::find(zones, cellZone) == zones.end() && inside(cell->GetLocation())) {
+                        zones.push_back(cellZone);
+                    }
+
+                    if (a_call.Has("on")) {
+                        const bool on = a_call.Flag("on", true);
+                        for (auto* zone : zones) {
+                            if (on) {
+                                zone->data.flags.set(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets);
+                            } else {
+                                zone->data.flags.reset(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets);
+                            }
+                            if (persist) {
+                                zone->AddChange(RE::BGSEncounterZone::ChangeFlags::kZoneFlags);
+                            }
+                        }
+                    }
+                    if (a_call.Has("cleared")) {
+                        location->cleared = a_call.Flag("cleared", true);
+                        if (persist) {
+                            location->AddChange(RE::BGSLocation::ChangeFlags::kCleared);
+                        }
+                    }
+
+                    JsonArray zoneRows;
+                    for (auto* zone : zones) {
+                        zoneRows.push_back(JsonObject{ { "id", SkseTestKit::FormId(zone->GetFormID()) },
+                            { "location", zone->data.location ? Json(SkseTestKit::FormId(zone->data.location->GetFormID())) : Json(nullptr) },
+                            { "neverResets", zone->data.flags.all(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets) },
+                            { "flags", static_cast<int>(zone->data.flags.underlying()) }, { "detachTime", static_cast<double>(zone->gameData.detachTime) },
+                            { "attachTime", static_cast<double>(zone->gameData.attachTime) }, { "resetTime", static_cast<double>(zone->gameData.resetTime) },
+                            { "zoneLevel", static_cast<int>(zone->gameData.zoneLevel) }, { "isCells", zone == cellZone } });
+                    }
+
+                    int       alive = 0;
+                    int       dead = 0;
+                    JsonArray living;
+                    if (cell) {
+                        cell->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+                            auto* actor = a_ref ? a_ref->As<RE::Actor>() : nullptr;
+                            if (!actor || actor == player || actor->IsDisabled()) {
+                                return RE::BSContainer::ForEachResult::kContinue;
+                            }
+                            if (actor->IsDead()) {
+                                dead++;
+                            } else {
+                                alive++;
+                                if (living.size() < 12) {
+                                    living.push_back(JsonObject{ { "id", SkseTestKit::FormId(actor->GetFormID()) }, { "name", actor->GetDisplayFullName() } });
+                                }
+                            }
+                            return RE::BSContainer::ForEachResult::kContinue;
+                        });
+                    }
+                    const auto* detach = cell ? cell->extraList.GetByType<RE::ExtraDetachTime>() : nullptr;
+                    const auto  setting = [](const char* a_name) -> Json {
+                        auto* settings = RE::GameSettingCollection::GetSingleton();
+                        auto* found = settings ? settings->GetSetting(a_name) : nullptr;
+                        return found ? Json(static_cast<int>(found->GetInteger())) : Json(nullptr);
+                    };
+                    return JsonObject{ { "location", SkseTestKit::FormId(location->GetFormID()) },
+                        { "name", std::string(location->GetName() ? location->GetName() : "") }, { "cleared", location->IsCleared() },
+                        { "everCleared", location->everCleared }, { "zoneCount", static_cast<int>(zones.size()) }, { "zones", std::move(zoneRows) },
+                        { "neverResets", !zones.empty() && std::ranges::all_of(zones, [](auto* z) { return z->data.flags.all(RE::ENCOUNTER_ZONE_DATA::Flag::kNeverResets); }) },
+                        { "cell", cell ? Json(std::string(cell->GetFormEditorID())) : Json(nullptr) },
+                        { "cellZone", cellZone ? Json(SkseTestKit::FormId(cellZone->GetFormID())) : Json(nullptr) },
+                        { "cellDetachTime", detach ? Json(static_cast<double>(detach->time)) : Json(nullptr) },
+                        { "cellLocation", cell && cell->GetLocation() ? Json(SkseTestKit::FormId(cell->GetLocation()->GetFormID())) : Json(nullptr) },
+                        { "alive", alive }, { "dead", dead }, { "living", std::move(living) },
+                        { "hoursPassed", calendar ? Json(calendar->GetHoursPassed()) : Json(nullptr) },
+                        { "hoursToRespawnCell", setting("iHoursToRespawnCell") }, { "hoursToRespawnCellCleared", setting("iHoursToRespawnCellCleared") } };
                 });
 
             SkseTestKit::AddCommand("asr.later", "<hours>",

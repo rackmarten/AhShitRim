@@ -1,0 +1,121 @@
+// The territory map (docs/DESIGN.md, Grove Street crew, "The territory map"): as the Dragonborn Skyrim's world map is
+// Skyrim's (a shot); with CJ it shows the radar's picture of Skyrim, straight down, with the two zones Grove Street took
+// painted green, every marker standing on its own place on the picture (off, pixels), zoomed all the way out and in (a
+// shot each). Skyrim's map still works under it: a waypoint set in the mountains lands where the cursor pointed, the local
+// map is Skyrim's, and a fast travel to Whiterun from a marker goes there. In the Bannered Mare the map opens on
+// Skyrim's local map (a shot). The map's camera data is Skyrim's own again after every close and after a load with the map
+// open, and back as the Dragonborn the map is Skyrim's again (a shot). Needs radar-map.png (scripts/radar-map.ps1). Look at
+// the shots: the picture under the markers, both zones readable, no clouds or terrain showing through.
+// Cell changes here sometimes crash Skyrim in its own code: run it again on an exit 2.
+// scripts/skytest.ps1 run scenarios/territory-map.json (scenarios/README.md). It saves a TerritoryTest save.
+{
+  "name": "territory-map",
+  "steps": [
+    { "label": "CJ first, so the map is hooked", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "Embershard's zone", "cmd": "asr.turf", "clear": true, "location": "0x000B712C" },
+    { "cmd": "asr.turf", "location": "0x000B712C", "take": true, "expect": "zones == 1" },
+    { "label": "and Bleak Falls Barrow's, next to it", "cmd": "asr.turf", "location": "0x00018EE9", "take": true, "expect": ["zones == 2", "squares == 2"] },
+    { "label": "every marker on the map, fast travel to them", "cmd": "console", "command": "tmm 1" },
+
+    { "label": "the Dragonborn has the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "cmd": "wait", "seconds": 1 },
+    { "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "no to Survival Mode, if it asks (it pauses the game)", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "label": "Skyrim's own map", "cmd": "asr.map",
+      "expect": ["open == true", "state == World", "picture == false", "pictures == 0", "flat == false", "data.held == false", "data.pitch == 50", "forward.z > -0.95"] },
+    { "cmd": "screenshot", "name": "territory-skyrim", "hud": true },
+    { "cmd": "asr.map", "what": "close" },
+    { "cmd": "wait", "seconds": 2 },
+
+    { "label": "CJ takes the player", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 1 },
+    { "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "the territory map, straight down", "cmd": "asr.map",
+      "expect": ["open == true", "state == World", "picture == true", "zones == 2", "flat == true", "forward.z < -0.999", "data.held == true"] },
+    { "label": "zoomed all the way out", "cmd": "pad", "buttons": "lt", "value": 1, "seconds": 3 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "far", "cmd": "asr.map", "expect": ["picture == true", "camera.z > 200000"] },
+    { "label": "the markers stand on the picture", "cmd": "asr.map", "what": "markers", "expect": ["markers.length > 300", "off < 2"] },
+    { "cmd": "screenshot", "name": "territory-out", "hud": true },
+    { "label": "zoomed all the way in", "cmd": "pad", "buttons": "rt", "value": 1, "seconds": 5 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "near", "cmd": "asr.map", "expect": ["picture == true", "camera.z < 60000"] },
+    { "label": "the markers still do", "cmd": "asr.map", "what": "markers", "expect": "off < 2" },
+    { "cmd": "screenshot", "name": "territory-in", "hud": true },
+
+    { "label": "looking up and round on the pad", "cmd": "stick", "side": "right", "x": 0.7, "y": 1, "seconds": 1.5 },
+    { "label": "leaves it straight down, north up", "cmd": "asr.map", "expect": ["picture == true", "forward.z < -0.999", "north > 0.999"] },
+    { "label": "and the markers on their places", "cmd": "asr.map", "what": "markers", "expect": "off < 2" },
+
+    { "label": "the cursor in the mountains east of Riverwood", "cmd": "asr.map", "what": "cursor", "x": 40000, "y": -46000 },
+    { "label": "the menu sees it there", "cmd": "wait", "seconds": 0.5 },
+    { "label": "Set Destination", "cmd": "pad", "buttons": "a", "seconds": 0.1 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "moved there, if a run before left one", "cmd": "asr.answer", "button": "Move It", "ifOpen": true },
+    { "cmd": "wait", "seconds": 0.5 },
+    { "label": "the waypoint is where the cursor was", "cmd": "asr.map", "what": "waypoint",
+      "expect": ["set == true", "x > 39700", "x < 40300", "y > -46300", "y < -45700"] },
+
+    { "label": "the local map", "cmd": "asr.key", "keys": "l" },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "is Skyrim's", "cmd": "asr.map", "expect": ["localMap == true", "picture == false"] },
+    { "cmd": "asr.key", "keys": "l" },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "and back", "cmd": "asr.map", "expect": ["localMap == false", "picture == true"] },
+
+    { "label": "zoomed out again, to Whiterun", "cmd": "pad", "buttons": "lt", "value": 1, "seconds": 3 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "the cursor on Whiterun", "cmd": "asr.map", "what": "cursor", "name": "Whiterun" },
+    { "cmd": "wait", "seconds": 0.5 },
+    { "cmd": "pad", "buttons": "a", "seconds": 0.1 },
+    { "cmd": "wait", "seconds": 1 },
+    { "label": "fast travel to Whiterun?", "cmd": "asr.answer", "button": "Yes", "expect": "box contains Whiterun" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "at Whiterun", "cmd": "asr.hud", "expect": "location contains Whiterun" },
+    { "label": "the map's camera is Skyrim's own again", "cmd": "asr.map", "expect": ["open == false", "flat == false", "data.held == false", "data.pitch == 50", "data.max == 80000"] },
+
+    { "label": "saved", "cmd": "console", "command": "save TerritoryTest" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "the map open", "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 4 },
+    { "cmd": "asr.map", "expect": ["picture == true", "data.held == true"] },
+    { "label": "a load with the map open", "cmd": "console", "command": "load TerritoryTest" },
+    { "cmd": "wait", "seconds": 12 },
+    { "label": "leaves Skyrim's camera data", "cmd": "asr.map", "expect": ["open == false", "flat == false", "data.held == false", "data.pitch == 50", "data.max == 80000"] },
+
+    { "label": "CJ, and the map open", "cmd": "asr.cj" },
+    { "cmd": "wait", "seconds": 1 },
+    { "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 4 },
+    { "cmd": "asr.map", "expect": ["picture == true", "flat == true"] },
+    { "label": "F10 with the map open", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "cmd": "wait", "seconds": 2 },
+    { "label": "closes it, the camera Skyrim's", "cmd": "asr.map", "expect": ["open == false", "flat == false", "data.held == false", "data.pitch == 50"] },
+
+    { "label": "into the Bannered Mare", "cmd": "asr.cj", "on": false },
+    { "cmd": "console", "command": "coc WhiterunBanneredMare" },
+    { "cmd": "wait", "seconds": 12 },
+    { "label": "no to Survival Mode, if it asks", "cmd": "asr.answer", "button": "No", "ifOpen": true },
+    { "label": "CJ inside", "cmd": "asr.cj", "expect": "cj == true" },
+    { "cmd": "wait", "seconds": 1 },
+    { "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 4 },
+    { "label": "Skyrim's local map", "cmd": "asr.map", "expect": ["open == true", "localMap == true", "picture == false", "pictures == 0"] },
+    { "cmd": "screenshot", "name": "territory-interior", "hud": true },
+    { "cmd": "asr.map", "what": "close" },
+    { "cmd": "wait", "seconds": 2 },
+
+    { "label": "F10: the Dragonborn again", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "outside", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 12 },
+    { "cmd": "asr.map", "what": "open" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "Skyrim's map, its own look", "cmd": "asr.map",
+      "expect": ["open == true", "state == World", "picture == false", "pictures == 0", "flat == false", "data.pitch == 50", "forward.z > -0.95"] },
+    { "cmd": "screenshot", "name": "territory-f10", "hud": true },
+    { "cmd": "asr.map", "what": "close" }
+  ]
+}

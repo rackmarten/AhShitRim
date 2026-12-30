@@ -4,6 +4,7 @@
 #include "body.h"
 #include "cj_body.h"
 #include "cj_weapons.h"
+#include "idles.h"
 #include "log.h"
 #include "model_sender.h"
 #include "passengers.h"
@@ -57,6 +58,12 @@ namespace AhShitRim::CrewPuppets
         constexpr int kBoneNeck = 5;          // BONE_NECK
         constexpr float kMaxLean = 0.785f;    // radians: the most a pillion homie's upper body leans over the bike
         constexpr unsigned short kAnimLooped = 0x2;
+        constexpr int kIfpBase = 25575;       // RESOURCE_ID_IFP: an animation file's streaming id is this plus its block's index
+        // A gesture's flags: playing, gone once faded out, fading out at its end, and partial, San Andreas's word for one laid
+        // over what plays already: his idle stays on under it, whatever happens to the gesture.
+        constexpr int   kGestureFlags = 0x1 | 0x4 | 0x8 | 0x10;
+        constexpr float kGestureIn = 3.0f;    // its blend in, per second...
+        constexpr float kGestureOff = -6.0f;  // ...and out when he has something to do
         constexpr float kStepSeconds = 0.02f;  // San Andreas steps in 1/50 s
 
         float Dot(const CVector& a_a, const CVector& a_b) { return a_a.x * a_b.x + a_a.y * a_b.y + a_a.z * a_b.z; }
@@ -81,6 +88,8 @@ namespace AhShitRim::CrewPuppets
             bool                   fallen = false;
             float                  fireWait = 0.0f;
             std::uint32_t          shots = 0;
+            Idles::Idler           idler;
+            CAnimBlendHierarchy*   gesture = nullptr;  // the one started last, while it's on his clump
         };
 
         struct ModelEntry
@@ -103,7 +112,8 @@ namespace AhShitRim::CrewPuppets
             float                                  sinceInput = 0.0f;  // seconds of ours since
             std::mt19937                           rng{ 0x5EED };
             std::uint64_t                          statMs = 0;
-            unsigned                               posed = 0, fired = 0, kept = 0;
+            unsigned                               posed = 0, fired = 0, kept = 0, gestures = 0;
+            std::map<std::string, CAnimBlock*>     blocks;  // the gestures' animation files, kept once loaded
             unsigned                               facedSamples = 0;  // followers on the move: how far off their way they face
             float                                  facedSum = 0.0f, facedMax = 0.0f;
             unsigned                               paced = 0, gaitChanges = 0;  // followers' walking or running frames; their gait changes
@@ -229,6 +239,57 @@ namespace AhShitRim::CrewPuppets
                 return -1.0f;
             }
             return a_assoc->m_fCurrentTime / a_assoc->m_pHierarchy->m_fTotalTime;
+        }
+
+        // The animation file a_name, kept in memory once loaded.
+        CAnimBlock* AnimBlock(const char* a_name)
+        {
+            if (const auto had = state.blocks.find(a_name); had != state.blocks.end()) {
+                return had->second;
+            }
+            const int   index = CAnimManager::GetAnimationBlockIndex(a_name);
+            CAnimBlock* block = index >= 0 ? &CAnimManager::ms_aAnimBlocks[index] : nullptr;
+            if (block && !block->bLoaded) {
+                CStreaming::RequestModel(kIfpBase + index, 0x2 | 0x8);
+                CStreaming::LoadAllRequestedModels(false);
+            }
+            block = block && block->bLoaded ? block : nullptr;
+            if (block) {
+                CAnimManager::AddAnimBlockRef(index);
+            }
+            Log(std::format("crew: {}.ifp {}", a_name, block ? "loaded" : "ISN'T THERE: no gestures from it"));
+            return state.blocks[a_name] = block;
+        }
+
+        CAnimBlendAssociation* GestureOf(const Puppet& a_puppet)
+        {
+            auto* assoc = a_puppet.gesture ? RpAnimBlendClumpGetFirstAssociation(a_puppet.ped->m_pRwClump) : nullptr;
+            while (assoc && assoc->m_pHierarchy != a_puppet.gesture) {
+                assoc = RpAnimBlendGetNextAssociation(assoc);
+            }
+            return assoc;
+        }
+
+        // While he stands with nothing to do, a gesture now and then (Idles); faded out the moment he has something to do.
+        void Gesture(Puppet& a_puppet, bool a_standing, bool a_company, float a_seconds)
+        {
+            auto* playing = GestureOf(a_puppet);
+            if (!playing) {
+                a_puppet.gesture = nullptr;
+            } else if (!a_standing) {
+                playing->m_fBlendDelta = (std::min)(playing->m_fBlendDelta, kGestureOff);
+            }
+            const int pick = a_puppet.idler.Update(a_seconds, a_standing, playing != nullptr, a_company);
+            if (pick < 0) {
+                return;
+            }
+            const auto& gesture = Idles::kGestures[static_cast<std::size_t>(pick)];
+            auto*       block = AnimBlock(gesture.block);
+            auto*       anim = block ? CAnimManager::GetAnimation(gesture.name, block) : nullptr;
+            if (anim && CAnimManager::BlendAnimation(a_puppet.ped->m_pRwClump, anim, kGestureFlags, kGestureIn)) {
+                a_puppet.gesture = anim;
+                state.gestures++;
+            }
         }
 
         // His seat fades out. It's a partial anim, and BlendAnimation only fades out those as partial as the one it
@@ -457,6 +518,7 @@ namespace AhShitRim::CrewPuppets
                     continue;
                 }
                 puppet.id = member.id;
+                puppet.idler = Idles::Idler(member.id);
                 puppet.model = member.model;
                 puppet.weapon = member.weapon;
                 if (!state.loggedFirst) {
@@ -559,6 +621,9 @@ namespace AhShitRim::CrewPuppets
             ped->m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
             ped->m_fHealth = 100.0f;
 
+            if (dead) {
+                Gesture(puppet, false, false, seconds);
+            }
             if (dead && !puppet.fallen) {
                 Fall(puppet);
             } else if (!dead) {
@@ -584,6 +649,15 @@ namespace AhShitRim::CrewPuppets
                         state.paced++;
                     }
                 }
+                bool company = false;
+                for (std::uint32_t o = 0; o < Protocol::kCrewMax && !company; o++) {
+                    const auto& other = input.members[o];
+                    if (o != i && (other.flags & Protocol::kCrewPresent) && !(other.flags & (Protocol::kCrewDead | Protocol::kCrewAiming | Protocol::kCrewSeated))) {
+                        const CVector there = toSa(other.feet);
+                        company = std::hypot(there.x - feet.x, there.y - feet.y, there.z - feet.z) <= Idles::kCompany;
+                    }
+                }
+                Gesture(puppet, motion == Scene::Motion::Idle && !aiming, company, seconds);
                 puppet.stepping = step != nullptr && follower;
                 puppet.stepTime = step ? step->m_fCurrentTime : 0.0f;
                 puppet.stepFeet = feet;
@@ -722,6 +796,9 @@ namespace AhShitRim::CrewPuppets
                 Log(std::format("crew: {} puppets ({} idle, {} walking, {} running, {} seated), {} poses sent, {} shots fired and {} empty anim "
                                 "updates kept in the last 5 s",
                     puppets, gaits[0], gaits[1], gaits[2], gaits[3], state.posed, state.fired, state.kept));
+                if (state.gestures) {
+                    Log(std::format("crew: {} gestures by those standing about", state.gestures));
+                }
                 if (state.facedSamples) {
                     Log(std::format("crew: moving followers faced {:.0f} degrees off their way on average, {:.0f} at most ({} frames)",
                         state.facedSum / state.facedSamples * 180.0f / Pose::kPi, state.facedMax * 180.0f / Pose::kPi, state.facedSamples));
@@ -736,7 +813,7 @@ namespace AhShitRim::CrewPuppets
                 }
             }
             state.statMs = now;
-            state.posed = state.fired = state.kept = 0;
+            state.posed = state.fired = state.kept = state.gestures = 0;
             state.facedSamples = 0;
             state.facedSum = state.facedMax = 0.0f;
             state.paced = state.gaitChanges = 0;

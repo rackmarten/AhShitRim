@@ -1,0 +1,47 @@
+// A spike for turf (docs/DESIGN.md, Grove Street crew, "No reset"): a cleared place kept from resetting at runtime, then
+// let go. Skyrim's player clears Embershard Mine (killall), its encounter zones get NeverResets (asr.turf.noreset), the
+// player leaves for Riverwood and the mine is purged from the cell buffer (pcb: without it Skyrim keeps the mine loaded and
+// never resets it, flag or not), 31 days pass (past iHoursToRespawnCellCleared, 30 days) and back in the mine the bandits
+// are still dead. Then NeverResets is cleared and the place marked not cleared, 31 more days, and they're back. Skyrim's
+// player throughout (asr.cj on=false), so only Skyrim's own reset is at work. A shot of one of the bandits (0x000B6DBB) back
+// at the end. Cell changes here sometimes crash Skyrim in its own code (portal culling, character physics) with or without
+// the flag: run it again.
+// scripts/skytest.ps1 run scenarios/turf-noreset.json (scenarios/README.md).
+{
+  "name": "turf-noreset",
+  "steps": [
+    { "label": "Skyrim takes the player", "cmd": "asr.cj", "on": false, "expect": "cj == false" },
+    { "label": "nothing kills the player", "cmd": "console", "command": "tgm" },
+    { "label": "into Embershard Mine", "cmd": "console", "command": "coc EmbershardMine01" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "the mine, its zone, its bandits", "cmd": "asr.turf.noreset", "location": "here",
+      "expect": ["cell == EmbershardMine01", "name == Embershard", "location == 0x000B712C", "alive >= 1", "zoneCount >= 1"] },
+    { "label": "the player clears it", "cmd": "console", "command": "killall" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "nobody left, the place cleared", "cmd": "asr.turf.noreset", "location": "here", "expect": ["alive == 0", "dead >= 1", "cleared == true"] },
+    { "label": "held: NeverResets on its zones", "cmd": "asr.turf.noreset", "location": "0x000B712C", "on": true, "expect": "neverResets == true" },
+
+    { "label": "out to Riverwood", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "the mine out of the cell buffer", "cmd": "console", "command": "pcb" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "31 days later", "cmd": "asr.turf.noreset", "location": "0x000B712C", "days": 31, "expect": "neverResets == true" },
+    { "label": "back into the mine", "cmd": "console", "command": "coc EmbershardMine01" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "held: the bandits are still dead", "cmd": "asr.turf.noreset", "location": "here",
+      "expect": ["cell == EmbershardMine01", "alive == 0", "dead >= 1", "cleared == true", "neverResets == true"] },
+
+    { "label": "lost: NeverResets off, not cleared", "cmd": "asr.turf.noreset", "location": "0x000B712C", "on": false, "cleared": false, "persist": true,
+      "expect": ["neverResets == false", "cleared == false"] },
+    { "label": "out to Riverwood again", "cmd": "console", "command": "coc Riverwood" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "the mine out of the cell buffer", "cmd": "console", "command": "pcb" },
+    { "cmd": "wait", "seconds": 5 },
+    { "label": "31 more days", "cmd": "asr.turf.noreset", "location": "0x000B712C", "days": 31 },
+    { "label": "back into the mine", "cmd": "console", "command": "coc EmbershardMine01" },
+    { "cmd": "wait", "seconds": 15 },
+    { "label": "lost: the bandits are back", "cmd": "asr.turf.noreset", "location": "here", "expect": ["cell == EmbershardMine01", "alive >= 1", "neverResets == false"] },
+    { "cmd": "screenshot", "name": "lost-31-days", "camera": "top 0x000B6DBB distance=400 near=330" },
+    { "label": "mortal again", "cmd": "console", "command": "tgm" }
+  ]
+}

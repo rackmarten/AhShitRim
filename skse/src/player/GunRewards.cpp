@@ -109,7 +109,7 @@ namespace AhShitRim::GunRewards
         }
         for (const auto* reward : rewards) {
             Arms::Give(reward->type, reward->rounds);
-            SaHud::ShowHelp(Rewards::Text(*reward), 6.0f);
+            SaHud::ShowHelp(Rewards::Text(*reward), 6.0f, HudHelp::Kind::News);
         }
     }
 

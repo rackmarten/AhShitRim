@@ -3,9 +3,11 @@
 #include <DirectXPackedVector.h>
 
 #include <map>
+#include <memory>
 #include <tuple>
 
 #include "albedo.h"
+#include "pixel_key.h"
 #include "body.h"
 #include "skin_model.h"
 #include "vehicle_lights.h"
@@ -49,12 +51,23 @@ namespace AhShitRim::ModelView
             bool                          lit = false;
         };
 
+        // The textures made for a model. A copy (a homie wearing the same one) draws with the original's: a skin mod's big
+        // texture is in video memory once, however many wear it.
+        struct TextureSet
+        {
+            std::vector<RE::NiSourceTexture*> own;  // one per texture of the model
+            std::map<std::tuple<std::int32_t, std::uint32_t, bool>, RE::NiSourceTexture*> tinted;
+            std::map<std::int32_t, RE::NiSourceTexture*>  glowing;
+            std::map<std::uint32_t, RE::NiSourceTexture*> colours;
+        };
+
         // A received model, built once: never destroyed (the game's destructors expect geometry it
         // built itself), only hidden while it isn't shown.
         struct Built
         {
             std::uint32_t                    id = 0;
-            std::vector<std::uint8_t>        blob;
+            std::shared_ptr<const std::vector<std::uint8_t>> blob;  // what `model` points into, shared with its copies
+            std::shared_ptr<TextureSet>      textures;              // and so are these
             SkinModel::Model                 model;
             RE::NiPointer<RE::NiNode>        node;
             std::vector<Shape>               shapes;
@@ -75,6 +88,7 @@ namespace AhShitRim::ModelView
             bool                                         templateFailed = false;
             std::map<std::uint32_t, std::unique_ptr<Built>> models;  // every one built, by id
             std::vector<RE::NiPointer<RE::NiSourceTexture>> textures;  // never destroyed, as in PerkeleRim
+            std::map<Pixels::Key, RE::NiSourceTexture*>  byPixels;  // the same ones by what's in them: a model sent again uses them again
             RE::NiSourceTexture*                         flatNormal = nullptr;
             RE::NiPointer<RE::NiAlphaProperty>           cutout;
             RE::NiPointer<RE::NiAlphaProperty>           blend;
@@ -172,8 +186,13 @@ namespace AhShitRim::ModelView
             return levels;
         }
 
+        // The texture with these pixels: the one there is, or a new one called a_name.
         RE::NiSourceTexture* MakeTexture(std::uint32_t a_width, std::uint32_t a_height, const std::uint8_t* a_rgba, const std::string& a_name)
         {
+            const auto key = Pixels::KeyOf(a_width, a_height, a_rgba);
+            if (const auto had = state.byPixels.find(key); had != state.byPixels.end()) {
+                return had->second;
+            }
             auto* device = RE::BSGraphics::Renderer::GetDevice();
             if (!device) {
                 return nullptr;
@@ -207,6 +226,7 @@ namespace AhShitRim::ModelView
             }
             auto* source = Wrap(texture, view, a_width, a_height, static_cast<std::uint32_t>(levels.size()), a_name);
             state.textures.emplace_back(source);
+            state.byPixels.emplace(key, source);
             return source;
         }
 
@@ -423,7 +443,8 @@ namespace AhShitRim::ModelView
         }
 
         // a_sentBySanAndreas: a model San Andreas sent (or a copy of one), drawn from its own textures; not one made here.
-        void Build(std::uint32_t a_id, const std::vector<std::uint8_t>& a_blob, bool a_sentBySanAndreas)
+        // a_like: the model it is a copy of, null for a new one.
+        void Build(std::uint32_t a_id, std::shared_ptr<const std::vector<std::uint8_t>> a_blob, bool a_sentBySanAndreas, const Built* a_like = nullptr)
         {
             const auto start = std::chrono::steady_clock::now();
             if (!LoadTemplate()) {
@@ -433,9 +454,9 @@ namespace AhShitRim::ModelView
             built->id = a_id;
             built->blob = a_blob;
             built->sentBySanAndreas = a_sentBySanAndreas;
-            auto model = SkinModel::Parse(built->blob.data(), built->blob.size());
+            auto model = SkinModel::Parse(built->blob->data(), built->blob->size());
             if (!model) {
-                SKSE::log::warn("model view: model {:08X} is malformed ({} bytes)", a_id, a_blob.size());
+                SKSE::log::warn("model view: model {:08X} is malformed ({} bytes)", a_id, a_blob->size());
                 return;
             }
             built->model = std::move(*model);
@@ -444,8 +465,9 @@ namespace AhShitRim::ModelView
             // the models made here that only borrow a vehicle's bounds (coronas, particles, smoke).
             // The textures themselves are rolled once; a lamp's gets a copy as San Andreas has it (tint, below).
             const bool roll = a_sentBySanAndreas && built->model.kind == Protocol::kSkinModelVehicle;
-            std::vector<RE::NiSourceTexture*> textures;
-            for (std::size_t i = 0; i < built->model.textures.size(); i++) {
+            built->textures = a_like ? a_like->textures : std::make_shared<TextureSet>();
+            auto& textures = built->textures->own;
+            for (std::size_t i = textures.size(); i < built->model.textures.size(); i++) {
                 const auto& t = built->model.textures[i];
                 const auto  name = std::format("AhShitRim\\{:08X}\\{}", a_id, i);
                 if (roll) {
@@ -459,9 +481,9 @@ namespace AhShitRim::ModelView
             // San Andreas multiplies a material's texture by its colour (a vehicle's paint is a grey
             // texture in the vehicle's colour); Skyrim's shader has no such tint, so each texture and
             // colour pair gets a tinted copy (rolled or not as the mesh is).
-            std::map<std::tuple<std::int32_t, std::uint32_t, bool>, RE::NiSourceTexture*> tinted;
+            auto& tinted = built->textures->tinted;
             // A burning lamp's texture: San Andreas's lights-on texture brightened (VehicleLights::Glowing), made once.
-            std::map<std::int32_t, RE::NiSourceTexture*> glowing;
+            auto& glowing = built->textures->glowing;
             const auto glow = [&](std::int32_t a_texture) -> RE::NiSourceTexture* {
                 auto& out = glowing[a_texture];
                 if (!out) {
@@ -497,7 +519,7 @@ namespace AhShitRim::ModelView
             };
             // A mesh with no texture in its colour, one pixel each colour (a rolled one's white too: Skyrim's own white
             // texture is full white).
-            std::map<std::uint32_t, RE::NiSourceTexture*> colours;
+            auto& colours = built->textures->colours;
             const auto colour = [&](const std::uint8_t (&a_color)[4], bool a_roll) -> RE::NiSourceTexture* {
                 const std::uint32_t rgb = a_color[0] | (a_color[1] << 8) | (a_color[2] << 16);
                 if (rgb == 0xFFFFFF && !a_roll) {
@@ -552,9 +574,9 @@ namespace AhShitRim::ModelView
             }
             built->node->SetAppCulled(true);
             const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-            SKSE::log::info("model view: model {:08X} {} built in {:.1f} ms: {} shapes ({} one-sided, {} twin triangles), {} vertices, {} triangles, {} textures ({} tinted), {} bones ({} bytes)",
+            SKSE::log::info("model view: model {:08X} {} built in {:.1f} ms: {} shapes ({} one-sided, {} twin triangles), {} vertices, {} triangles, {} textures ({} tinted), {} bones ({} bytes{})",
                 a_id, built->model.name, ms, built->shapes.size(), oneSided, twins, vertices, triangles, textures.size(), tinted.size(), built->model.boneIds.size(),
-                a_blob.size());
+                a_blob->size(), a_like ? ", its textures shared" : "");
             state.models[a_id] = std::move(built);
         }
 
@@ -600,7 +622,7 @@ namespace AhShitRim::ModelView
             SKSE::log::info("model view: model {:08X} received again, already built", state.assembler.Id());
             return;
         }
-        Build(state.assembler.Id(), state.assembler.Blob(), true);
+        Build(state.assembler.Id(), std::make_shared<const std::vector<std::uint8_t>>(state.assembler.Blob()), true);
     }
 
     bool AddModel(std::uint32_t a_id, const std::vector<std::uint8_t>& a_blob)
@@ -608,7 +630,7 @@ namespace AhShitRim::ModelView
         if (state.models.contains(a_id)) {
             return false;
         }
-        Build(a_id, a_blob, false);
+        Build(a_id, std::make_shared<const std::vector<std::uint8_t>>(a_blob), false);
         return Find(a_id) != nullptr;
     }
 
@@ -621,9 +643,19 @@ namespace AhShitRim::ModelView
         if (!of) {
             return false;
         }
-        const auto blob = of->blob;
-        Build(a_id, blob, of->sentBySanAndreas);
+        Build(a_id, of->blob, of->sentBySanAndreas, of);
         return Find(a_id) != nullptr;
+    }
+
+    Counts DebugCounts()
+    {
+        Counts counts;
+        counts.models = state.models.size();
+        counts.textures = state.textures.size();
+        for (const auto& texture : state.textures) {
+            counts.textureBytes += static_cast<std::size_t>(texture->rendererTexture->width) * texture->rendererTexture->height * 4;
+        }
+        return counts;
     }
 
     bool Has(std::uint32_t a_model)

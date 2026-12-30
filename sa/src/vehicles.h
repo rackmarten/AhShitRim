@@ -30,7 +30,7 @@ namespace AhShitRim::Vehicles
     // Protocol::kSpawnAirborne): a plane comes AirSpawn::kHeight above CJ instead, facing where the camera
     // looks, gear up, engine on and fast enough to fly (protocol/cpp/air_spawn.h), with CJ warped in as its
     // pilot; anything but a plane comes as usual.
-    void Spawn(CPlayerPed* a_ped, int a_model, bool a_airborne = false);
+    CVehicle* Spawn(CPlayerPed* a_ped, int a_model, bool a_airborne = false);
 
     // A new handover or a re-anchor (a load door, fast travel): CJ out of any vehicle and every vehicle
     // removed, so fast travel in a car leaves the car behind.
@@ -52,6 +52,9 @@ namespace AhShitRim::Vehicles
     // PAINT (v20): CJ's vehicle in new colours (another of its model's colour sets, or any colours for a model with
     // one), mended, at full health and put out, as a Pay 'n' Spray does; its model is built and sent again.
     void Respray(CPlayerPed* a_ped);
+
+    // a_vehicle's model built and sent again (its colours, paint job or parts changed): Tuning's way, and PAINT's.
+    void Rebuild(CVehicle* a_vehicle);
 
     // LOWRIDER (v20): San Andreas's hydraulics (its upgrade 1087) on the car CJ drives (a_on), if its handling takes
     // them, or off it. Its slot says which (kBodyHydraulics). The horn raises and lowers the car, and R3 (numpad 5)
