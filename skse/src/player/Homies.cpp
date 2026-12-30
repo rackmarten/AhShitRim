@@ -2045,6 +2045,9 @@ namespace AhShitRim::Homies
             return;
         }
         LeaveAll(true, "Skyrim has the player back");
+        // The menu's that CJ hadn't got yet come with the rest at the next handover.
+        state.remake.insert(state.remake.end(), state.called.begin(), state.called.end());
+        state.remakePending = !state.remake.empty();
         state.called.clear();
         StopHelp();
         LinkService::Get().WriteCrewInput(Protocol::CrewInput{});
@@ -2092,9 +2095,13 @@ namespace AhShitRim::Homies
                 it = state.homies.erase(it);
             }
         }
-        const int room = Crew::kFollowerMax - CrewCount();
+        const int coming = static_cast<int>(state.called.size() + (state.remakePending ? state.remake.size() : 0));
+        const int room = Crew::CallRoom(CrewCount(), static_cast<int>(state.homies.size()), coming);
         for (int i = 0; i < (a_count <= 0 ? room : (std::min)(room, a_count)); i++) {
             state.called.push_back({ Crew::ModelFor(Roll()), Crew::WeaponFor(Titles(), Roll()), 1.0f });
+        }
+        if (room == 0 && CrewCount() < Crew::kFollowerMax) {
+            SaHud::ShowHelp("Too many homies are about already. Call again a little further off.", 4.0f);
         }
         SKSE::log::info("homies: the menu calls {} homie(s) to CJ", state.called.size());
     }
@@ -2516,6 +2523,7 @@ namespace AhShitRim::Homies
     {
         Crew::Record record;
         record.followers = state.remake;
+        record.followers.insert(record.followers.end(), state.called.begin(), state.called.end());
         for (const auto& h : state.homies) {
             record.ids.push_back(h.id);
             auto* actor = Get(h);

@@ -1174,7 +1174,8 @@ namespace AhShitRim::TestKit
                         throw Error("what is state, open, close, markers, waypoint, project or cursor");
                     }
                     const auto d = WorldMap::DebugState();
-                    JsonObject out{ { "hooked", d.hooked }, { "open", d.open }, { "picture", d.picture }, { "zones", d.zones }, { "pictures", d.pictures },
+                    JsonObject out{ { "hooked", d.hooked }, { "open", d.open }, { "picture", d.picture }, { "zones", d.zones }, { "rivals", d.rivals },
+                        { "square", JsonObject{ { "shown", !d.title.empty() }, { "title", d.title }, { "line", d.line }, { "places", d.spots } } }, { "pictures", d.pictures },
                         { "localMap", d.localMap }, { "flat", d.flat }, { "worldSpace", d.worldSpace }, { "state", d.state },
                         { "camera", JsonObject{ { "x", round(d.cameraX) }, { "y", round(d.cameraY) }, { "z", round(d.cameraZ) } } },
                         { "forward", JsonObject{ { "x", d.forwardX }, { "y", d.forwardY }, { "z", d.forwardZ } } }, { "north", d.north },
@@ -4037,6 +4038,7 @@ namespace AhShitRim::TestKit
                     out["zones"] = static_cast<int>(zones.size());
                     out["held"] = std::move(held);
                     out["squares"] = static_cast<int>(Turf::Squares().size());
+                    out["rivals"] = static_cast<int>(Turf::Rivals().size());
                     out["cities"] = Turf::DebugPainted(Turf::Paint::City);
                     out["gaps"] = Turf::DebugPainted(Turf::Paint::Gap);
                     const auto squares = Turf::Squares();

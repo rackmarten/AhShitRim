@@ -14,6 +14,7 @@
 #include "txd.h"
 #include "lock_marker.h"
 #include "radar.h"
+#include "territory_map.h"
 #include "explosives.h"
 #include "vehicle_kinds.h"
 #include "weapons.h"
@@ -321,14 +322,15 @@ namespace AhShitRim::SaHud
             for (const auto& quad : Radar::Fill(screen, view, mapped ? radar.mapBounds : Radar::MapBounds{})) {
                 a_frame.Shape(mapped ? radar.map : Overlay::kWhite, quad, mapped ? Colour{ 255, 255, 255, 255 } : scene.mapped ? Radar::kNoMap : Radar::kDark);
             }
-            // Grove Street's turf over the map, as San Andreas's gang overlay: only Tamriel has zones.
+            // The gangs' turf over the map, as San Andreas's gang overlay: only Tamriel has zones.
             if (scene.mapped && radar.mapWorld == Turf::kTamriel) {
                 const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-                for (const auto& square : Turf::Squares()) {
-                    // The zone under attack blinks between Grove Street's green and the rivals' red.
-                    const auto colour = square.attacked && !Radar::BlinkOn(seconds) ? Radar::kAttackedTurf : Radar::kGroveTurf;
-                    for (const auto& polygon : Radar::AreaOnRadar(screen, view, square.left, square.bottom, square.right, square.top, colour)) {
-                        a_frame.Fill(polygon);
+                for (const auto& squares : { Turf::Rivals(), Turf::Squares() }) {
+                    for (const auto& square : squares) {
+                        const auto at = TerritoryMap::Painted(square);
+                        for (const auto& polygon : Radar::AreaOnRadar(screen, view, at.left, at.bottom, at.right, at.top, TerritoryMap::ColourOf(square, seconds))) {
+                            a_frame.Fill(polygon);
+                        }
                     }
                 }
             }
@@ -884,6 +886,46 @@ namespace AhShitRim::SaHud
         a_right = radar.mapBounds.right;
         a_bottom = radar.mapBounds.bottom;
         return radar.map != 0;
+    }
+
+    void MapCaption(const std::string& a_title, const std::string& a_line, bool a_top, std::vector<Overlay::Shape>& a_out)
+    {
+        Frame frame;
+        float width = 0.0f, height = 0.0f;
+        if (a_title.empty() || !state.values[0].loaded || !Overlay::ScreenSize(width, height)) {
+            return;
+        }
+        frame.screen = ScreenOf(width, height);
+        // The title moves up a row for each row of the line past its first; at the top both hang from there instead.
+        auto        title = kMapTitle, text = kMapLine;
+        const auto  line = Place(state.values, frame.screen, text, a_line);
+        const float more = HudFont::LineHeight(line.params) / frame.screen.unitY * static_cast<float>((std::max)(line.lines, 1) - 1);
+        if (a_top) {
+            title.edgeY = text.edgeY = Edge::Start;
+            title.y = kMapTopTitle;
+            text.y = kMapTopTitle + kMapLine.y - kMapTitle.y + more;
+        } else {
+            title.y -= more;
+        }
+        frame.Text(title, a_title, title.colour);
+        frame.Text(text, a_line, text.colour);
+        if (frame.quads.empty()) {
+            return;
+        }
+        Rect box{ width, height, 0.0f, 0.0f };
+        for (const auto& quad : frame.quads) {
+            box = { (std::min)(box.x0, quad.x0), (std::min)(box.y0, quad.y0), (std::max)(box.x1, quad.x1), (std::max)(box.y1, quad.y1) };
+        }
+        const float padX = kHelpPadding * frame.screen.unitX, padY = kHelpPadding * frame.screen.unitY;
+        box = { box.x0 - padX, box.y0 - padY, box.x1 + padX, box.y1 + padY };
+        const auto add = [&](std::uint32_t a_texture, const Rect& a_at, const Rect& a_uv, std::uint32_t a_colour) {
+            a_out.push_back({ a_texture, { { a_at.x0, a_at.y0, a_uv.x0, a_uv.y0 }, { a_at.x1, a_at.y0, a_uv.x1, a_uv.y0 }, { a_at.x1, a_at.y1, a_uv.x1, a_uv.y1 }, { a_at.x0, a_at.y1, a_uv.x0, a_uv.y1 } },
+                a_colour });
+        };
+        add(Overlay::kWhite, box, {}, Packed(kHelpBox));
+        for (const auto& quad : frame.quads) {
+            add(quad.texture, { quad.x0, quad.y0, quad.x1, quad.y1 }, { quad.u0, quad.v0, quad.u1, quad.v1 }, quad.colour);
+        }
     }
 
     DebugText DebugTexts()

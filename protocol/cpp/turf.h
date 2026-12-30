@@ -20,6 +20,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -52,12 +53,29 @@ namespace AhShitRim::Turf
         return { static_cast<std::int32_t>(std::floor(a_x / kZoneUnits)), static_cast<std::int32_t>(std::floor(a_y / kZoneUnits)) };
     }
 
+    // Who a zone belongs to, for its colour on the radar and the map (TerritoryMap::ColourOf): Grove Street, or whoever
+    // lives in its places (GangOf, GangOfZone).
+    enum class Gang : std::uint8_t
+    {
+        Grove,
+        Bandits,
+        Undead,    // draugr, skeletons, dragon priests
+        Warlocks,
+        Vampires,
+        Forsworn,  // with the hagravens they serve
+        Falmer,    // with the Dwarven machines whose ruins they live in
+        Beasts,    // animals, giants, spriggans
+        Law,       // the capitals' guards, the Vigilants of Stendarr
+    };
+    inline constexpr std::array<std::string_view, 9> kGangNames = { "Grove Street", "Bandits", "The undead", "Warlocks", "Vampires", "Forsworn", "Falmer and automatons", "Beasts", "Skyrim's law" };
+
     // A zone's square in world units: west, south, east and north edges. attacked: a counter-attack is on it (the radar
-    // blinks it; Turf::Squares() sets it, SquareOf never).
+    // blinks it; Turf::Squares() sets it, SquareOf never). gang: whose colour it has.
     struct Square
     {
         float left = 0.0f, bottom = 0.0f, right = 0.0f, top = 0.0f;
         bool  attacked = false;
+        Gang  gang = Gang::Grove;
     };
 
     inline Square SquareOf(Zone a_zone)
@@ -110,20 +128,21 @@ namespace AhShitRim::Turf
     {
         std::uint32_t                keyword = 0;
         std::array<std::uint32_t, 3> bases{};
+        Gang                         gang = Gang::Bandits;
     };
 
     inline constexpr std::array<Fallback, 11> kFallbacks = { {
-        { 0x000130DF, { 0x00039CFC, 0x0001E770, 0x0003DF16 } },  // LocTypeBanditCamp: LCharBanditMelee1H, LCharBanditMissile, LCharBanditBoss
-        { 0x000130E2, { 0x00055936, 0x0001E7AA, 0x00042480 } },  // LocTypeDraugrCrypt: LCharDraugrMelee1HMale, LCharDraugrMissile, LCharDraugrBoss
-        { 0x000130EE, { 0x0001E792, 0x0001E794, 0x0001E795 } },  // LocTypeForswornCamp: LCharForswornMelee1H, LCharForswornMissile, LCharForswornShaman
-        { 0x000130E4, { 0x0001E77D, 0x0001E77E, 0x0001E77F } },  // LocTypeFalmerHive: LCharFalmerMelee, LCharFalmerMissile, LCharFalmerShaman
-        { 0x000130EB, { 0x00033973, 0x000339A9, 0 } },           // LocTypeVampireLair: LCharVampire, LCharVampireBoss
-        { 0x000130EC, { 0x0001E777, 0x0001E7D1, 0x0001E7D2 } },  // LocTypeWarlockLair: LCharWarlockNecromancer, LCharWarlockFire, LCharWarlockIce
-        { 0x000130E6, { 0x000640C0, 0x0001E795, 0 } },           // LocTypeHagravenNest: LCharHagravenCompanion, LCharForswornShaman
-        { 0x000130E5, { 0x00030529, 0, 0 } },                    // LocTypeGiantCamp: LCharGiant
-        { 0x000130E3, { 0x0001E783, 0, 0 } },                    // LocTypeDwarvenAutomatons: LCharDwarvenAutomaton
-        { 0x000130EA, { 0x0010EC84, 0, 0 } },                    // LocTypeSprigganGrove: LCharSpriggan
-        { 0x000130DE, { 0x0001E78F, 0x00042266, 0 } },           // LocTypeAnimalDen: LCharAnimalHills, LCharBearAll
+        { 0x000130DF, { 0x00039CFC, 0x0001E770, 0x0003DF16 }, Gang::Bandits },  // LocTypeBanditCamp: LCharBanditMelee1H, LCharBanditMissile, LCharBanditBoss
+        { 0x000130E2, { 0x00055936, 0x0001E7AA, 0x00042480 }, Gang::Undead },  // LocTypeDraugrCrypt: LCharDraugrMelee1HMale, LCharDraugrMissile, LCharDraugrBoss
+        { 0x000130EE, { 0x0001E792, 0x0001E794, 0x0001E795 }, Gang::Forsworn },  // LocTypeForswornCamp: LCharForswornMelee1H, LCharForswornMissile, LCharForswornShaman
+        { 0x000130E4, { 0x0001E77D, 0x0001E77E, 0x0001E77F }, Gang::Falmer },  // LocTypeFalmerHive: LCharFalmerMelee, LCharFalmerMissile, LCharFalmerShaman
+        { 0x000130EB, { 0x00033973, 0x000339A9, 0 }, Gang::Vampires },           // LocTypeVampireLair: LCharVampire, LCharVampireBoss
+        { 0x000130EC, { 0x0001E777, 0x0001E7D1, 0x0001E7D2 }, Gang::Warlocks },  // LocTypeWarlockLair: LCharWarlockNecromancer, LCharWarlockFire, LCharWarlockIce
+        { 0x000130E6, { 0x000640C0, 0x0001E795, 0 }, Gang::Forsworn },           // LocTypeHagravenNest: LCharHagravenCompanion, LCharForswornShaman
+        { 0x000130E5, { 0x00030529, 0, 0 }, Gang::Beasts },                    // LocTypeGiantCamp: LCharGiant
+        { 0x000130E3, { 0x0001E783, 0, 0 }, Gang::Falmer },                    // LocTypeDwarvenAutomatons: LCharDwarvenAutomaton
+        { 0x000130EA, { 0x0010EC84, 0, 0 }, Gang::Beasts },                    // LocTypeSprigganGrove: LCharSpriggan
+        { 0x000130DE, { 0x0001E78F, 0x00042266, 0 }, Gang::Beasts },           // LocTypeAnimalDen: LCharAnimalHills, LCharBearAll
     } };
 
     inline std::vector<std::uint32_t> FallbackFor(std::span<const std::uint32_t> a_keywords)
@@ -140,6 +159,68 @@ namespace AhShitRim::Turf
             AddBase(out, id);
         }
         return out;
+    }
+
+    // The places of Skyrim.esm whose keywords don't say who lives there, by who the plugin puts in them. The rest of those
+    // are bandits', as a mod's place without a keyword is.
+    struct Tenant
+    {
+        std::uint32_t location = 0;
+        Gang          gang = Gang::Bandits;
+    };
+    inline constexpr std::uint32_t kLocTypeDragonPriestLair = 0x000130E1;
+    inline constexpr std::array<Tenant, 19> kTenants = { {
+        { 0x000ECF4C, Gang::Undead },    // Abandoned Prison
+        { 0x000FD685, Gang::Undead },    // Arcwind Point
+        { 0x000EF0A2, Gang::Undead },    // Hamvir's Rest
+        { 0x000FDBDF, Gang::Undead },    // Northwind Mine
+        { 0x000A828B, Gang::Undead },    // Rebel's Cairn
+        { 0x000EF0B0, Gang::Undead },    // Skytemple Ruins
+        { 0x000C3428, Gang::Undead },    // Yorgrim Overlook
+        { 0x000E66AB, Gang::Warlocks },  // Drelas' Cottage
+        { 0x00019296, Gang::Warlocks },  // Rimerock Burrow
+        { 0x000D5667, Gang::Forsworn },  // Rkund
+        { 0x00018EEF, Gang::Beasts },    // Bloated Man's Grotto
+        { 0x000192A0, Gang::Beasts },    // Brinehammer
+        { 0x000EF0BC, Gang::Beasts },    // Pinefrost Tower
+        { 0x000ECF4D, Gang::Beasts },    // Riverside Shack
+        { 0x000EAA62, Gang::Beasts },    // Valkygg
+        { 0x000BC0AC, Gang::Beasts },    // Weynon Stones
+        { 0x000C2EED, Gang::Beasts },    // Windward Ruins
+        { 0x000C342D, Gang::Law },       // Hall of the Vigilant
+        { 0x00108A5A, Gang::Law },       // Stendarr's Beacon
+    } };
+
+    // Who lives in a place.
+    inline Gang GangOf(std::uint32_t a_location, std::span<const std::uint32_t> a_keywords)
+    {
+        const auto has = [&](std::uint32_t a_keyword) { return std::find(a_keywords.begin(), a_keywords.end(), a_keyword) != a_keywords.end(); };
+        for (const auto& fallback : kFallbacks) {
+            if (has(fallback.keyword)) {
+                return fallback.gang;
+            }
+        }
+        if (has(kLocTypeDragonPriestLair)) {
+            return Gang::Undead;
+        }
+        const auto it = std::find_if(kTenants.begin(), kTenants.end(), [&](const Tenant& a_tenant) { return a_tenant.location == a_location; });
+        return it != kTenants.end() ? it->gang : Gang::Bandits;
+    }
+
+    // Whose a zone is, from who lives in each of its places: the most of them, and of as many the rarer in Skyrim, so its
+    // small gangs keep some land. Bandits with no place at all.
+    inline Gang GangOfZone(std::span<const Gang> a_places)
+    {
+        constexpr std::array<Gang, 8> kRarest = { Gang::Vampires, Gang::Forsworn, Gang::Falmer, Gang::Warlocks, Gang::Undead, Gang::Beasts, Gang::Bandits, Gang::Law };
+        Gang           best = Gang::Bandits;
+        std::ptrdiff_t most = 0;
+        for (const auto gang : kRarest) {
+            if (const auto count = std::count(a_places.begin(), a_places.end(), gang); count > most) {
+                most = count;
+                best = gang;
+            }
+        }
+        return best;
     }
 
     // ---- Taking ----
@@ -512,6 +593,79 @@ namespace AhShitRim::Turf
         }
         out.insert(out.end(), gaps.begin(), gaps.end());
         return out;
+    }
+
+    // ---- What the map says about a zone ----
+
+    // The hold whose capital a_zone is, or -1.
+    inline int HoldOf(Zone a_zone)
+    {
+        const auto it = std::find_if(kCityZones.begin(), kCityZones.end(), [&](const CityZone& a_city) { return a_city.zone == a_zone; });
+        return it == kCityZones.end() ? -1 : it->hold;
+    }
+
+    // One of a zone's places. cleared: Skyrim has it cleared and Grove Street doesn't hold it (the Dragonborn did it), so
+    // it can't be taken until its enemies are back.
+    struct Sight
+    {
+        std::string name;
+        bool        held = false;
+        bool        cleared = false;
+    };
+
+    struct Caption
+    {
+        std::string title;  // whose the zone is
+        std::string line;   // how to take it, or why it's green
+    };
+
+    // "A", "A or B", "A, B or C"; past a_most names "A, B, C or 2 more".
+    inline std::string ListOf(std::span<const std::string> a_names, std::string_view a_last, std::size_t a_most = 3)
+    {
+        std::string       out;
+        const std::size_t shown = a_names.size() > a_most ? a_most : a_names.size();
+        const std::size_t items = shown + (a_names.size() > a_most ? 1 : 0);
+        for (std::size_t i = 0; i < items; ++i) {
+            if (i > 0) {
+                out += i + 1 == items ? " " + std::string(a_last) + " " : std::string(", ");
+            }
+            out += i < shown ? a_names[i] : std::to_string(a_names.size() - shown) + " more";
+        }
+        return out;
+    }
+
+    // What the map says about a_zone under its cursor. a_painted: why it's green, if it is; a_gang: whose it is otherwise;
+    // a_underAttack: the place a counter-attack is on, empty for none.
+    inline Caption Describe(Zone a_zone, std::optional<Paint> a_painted, Gang a_gang, std::span<const Sight> a_places, std::string_view a_underAttack = {})
+    {
+        std::vector<std::string> held, open, cleared;
+        for (const auto& place : a_places) {
+            (place.held ? held : place.cleared ? cleared : open).push_back(place.name);
+        }
+        const int  hold = HoldOf(a_zone);
+        const auto city = hold >= 0 ? std::string(kCityNames[static_cast<std::size_t>(hold)]) : std::string();
+        if (a_painted) {
+            const std::string title(kGangNames[static_cast<std::size_t>(Gang::Grove)]);
+            if (!a_underAttack.empty()) {
+                return { title, std::string(a_underAttack) + " is under attack!" };
+            }
+            switch (*a_painted) {
+            case Paint::City: return { title, "Yours as Thane of " + city + "." };
+            case Paint::Gap: return { title, "Nothing to clear here. It's yours while you hold most squares around it." };
+            case Paint::Held: return { title, held.empty() ? std::string() : "Taken at " + ListOf(held, "and") + "." };
+            }
+        }
+        if (!city.empty()) {
+            return { city, "Become Thane of " + city + (open.empty() ? std::string() : " or clear " + ListOf(open, "or")) + " to take this square." };
+        }
+        if (a_places.empty()) {
+            return { "Nobody's", "Nothing to clear here. It turns green once you hold most squares around it." };
+        }
+        const std::string title(kGangNames[static_cast<std::size_t>(a_gang)]);
+        if (open.empty()) {
+            return { title, ListOf(cleared, "and") + (cleared.size() == 1 ? " is" : " are") + " already cleared. Once enemies are back, clear it again to take this square." };
+        }
+        return { title, "Clear " + ListOf(open, "or") + " to take this square." };
     }
 
     // ---- The clock ----

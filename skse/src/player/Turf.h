@@ -63,6 +63,24 @@ namespace AhShitRim::Turf
     // counter-attack is on (it blinks). Any thread.
     std::vector<Square> Squares();
 
+    // The other squares that can be taken, each with the gang who has it (GangOfZone), a capital whose title the player
+    // hasn't in the guards' colour. Any thread.
+    std::vector<Square> Rivals();
+
+    // What the map says about the square a point of Tamriel is in; nothing over the sea. Main thread.
+    struct About
+    {
+        struct Spot
+        {
+            RE::NiPoint3 at;
+            bool         held = false, cleared = false;  // as Sight's
+        };
+        Square            square;  // as Squares() or Rivals() has it; land that's nobody's isn't in either
+        Caption           caption;
+        std::vector<Spot> spots;  // its places
+    };
+    std::optional<About> AboutAt(float a_x, float a_y);
+
     // Whether a_actor stands on green ground in Tamriel or a city's own worldspace (they share its map).
     bool Ours(const RE::Actor* a_actor);
 

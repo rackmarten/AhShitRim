@@ -49,6 +49,7 @@ namespace AhShitRim::Turf
             RE::NiPoint3                       marker;
             float                              heading = 0.0f;
             Zone                               zone;
+            Gang                               gang = Gang::Bandits;  // who lives there
             std::vector<std::uint32_t>         keywords;
             std::vector<RE::BGSEncounterZone*> encounters;  // its own and those of the places inside it
         };
@@ -132,7 +133,8 @@ namespace AhShitRim::Turf
             std::vector<Death> deaths;
             std::mutex          squaresLock;  // the HUD reads them
             std::vector<Square> squares;
-            std::optional<UnderAttack> attacked;  // under squaresLock too
+            std::vector<Square> rivals;            // under squaresLock too, as is
+            std::optional<UnderAttack> attacked;
 
             Fight                fight;
             std::vector<Leaving> leaving;
@@ -191,11 +193,41 @@ namespace AhShitRim::Turf
             return nullptr;
         }
 
+        // Whose a_zone is while it isn't Grove Street's; nothing for one with neither a place nor a capital.
+        std::optional<Gang> RivalOf(Zone a_zone)
+        {
+            if (HoldOf(a_zone) >= 0) {
+                return Gang::Law;
+            }
+            std::vector<Gang> gangs;
+            for (const auto& [id, known] : state.places) {
+                if (known.zone == a_zone) {
+                    gangs.push_back(known.gang);
+                }
+            }
+            return gangs.empty() ? std::nullopt : std::optional(GangOfZone(gangs));
+        }
+
         void Refresh()
         {
-            std::vector<Square> squares;
+            std::vector<Square> squares, rivals;
             const auto&         attack = state.record.clock.attack;
-            for (const auto& painted : PaintedZones(state.record, state.takeable, Cities())) {
+            const auto          green = PaintedZones(state.record, state.takeable, Cities());
+            auto                others = state.takeable;
+            for (const auto& city : kCityZones) {
+                if (state.scanned && std::find(others.begin(), others.end(), city.zone) == others.end()) {
+                    others.push_back(city.zone);
+                }
+            }
+            for (const auto& zone : others) {
+                const auto gang = RivalOf(zone);
+                if (gang && std::none_of(green.begin(), green.end(), [&](const Painted& a_painted) { return a_painted.zone == zone; })) {
+                    auto square = SquareOf(zone);
+                    square.gang = *gang;
+                    rivals.push_back(square);
+                }
+            }
+            for (const auto& painted : green) {
                 auto square = SquareOf(painted.zone);
                 square.attacked = painted.why == Paint::Held && attack.on && attack.zone == painted.zone;
                 squares.push_back(square);
@@ -206,6 +238,7 @@ namespace AhShitRim::Turf
             }
             std::scoped_lock guard(state.squaresLock);
             state.squares = std::move(squares);
+            state.rivals = std::move(rivals);
             state.attacked = std::move(attacked);
         }
 
@@ -261,6 +294,7 @@ namespace AhShitRim::Turf
                 known.marker = marker->GetPosition();
                 known.heading = marker->GetAngleZ();
                 known.zone = ZoneOf(known.marker.x, known.marker.y);
+                known.gang = GangOf(location->GetFormID(), keywords);
                 known.keywords = std::move(keywords);
                 state.places.emplace(location->GetFormID(), std::move(known));
             }
@@ -286,7 +320,8 @@ namespace AhShitRim::Turf
             state.scanned = !state.places.empty();
             SKSE::log::info("turf: {} places to take in {} zones ({} clearable ones without a map marker left out)", state.places.size(), zones.size(), noMarker);
             if (state.scanned) {
-                Settle();  // the save loads first
+                Settle();   // the save loads first
+                Refresh();  // everyone else's squares
             }
         }
 
@@ -1091,6 +1126,46 @@ namespace AhShitRim::Turf
     {
         std::scoped_lock guard(state.squaresLock);
         return state.squares;
+    }
+
+    std::vector<Square> Rivals()
+    {
+        std::scoped_lock guard(state.squaresLock);
+        return state.rivals;
+    }
+
+    std::optional<About> AboutAt(float a_x, float a_y)
+    {
+        const auto zone = ZoneOf(a_x, a_y);
+        const auto green = PaintedZones(state.record, state.takeable, Cities());
+        const auto painted = std::find_if(green.begin(), green.end(), [&](const Painted& a_painted) { return a_painted.zone == zone; });
+        const bool ours = painted != green.end();
+        const auto rival = RivalOf(zone);
+        if (!state.scanned || (!ours && !rival && !IsLand(zone))) {
+            return std::nullopt;
+        }
+        About       out;
+        const auto& attack = state.record.clock.attack;
+        const auto* attacked = ours && attack.on && attack.zone == zone ? AttackKnown() : nullptr;
+        out.square = SquareOf(zone);
+        out.square.attacked = attacked != nullptr;
+        out.square.gang = ours ? Gang::Grove : rival.value_or(Gang::Grove);
+        std::vector<const Known*> places;
+        for (const auto& [id, known] : state.places) {
+            if (known.zone == zone) {
+                places.push_back(&known);
+            }
+        }
+        std::sort(places.begin(), places.end(), [](const Known* a_left, const Known* a_right) { return a_left->name < a_right->name; });
+        std::vector<Sight> sights;
+        for (const auto* known : places) {
+            const bool held = Holds(state.record, known->location->GetFormID());
+            const bool cleared = !held && known->location->IsCleared();
+            sights.push_back({ known->name, held, cleared });
+            out.spots.push_back({ known->marker, held, cleared });
+        }
+        out.caption = Describe(zone, ours ? std::optional(painted->why) : std::nullopt, out.square.gang, sights, attacked ? std::string_view(attacked->name) : std::string_view());
+        return out;
     }
 
     bool Ours(const RE::Actor* a_actor)

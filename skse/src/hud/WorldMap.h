@@ -7,8 +7,8 @@
 #include <vector>
 
 // The territory map (docs/DESIGN.md, Grove Street crew, "The territory map"; the shapes in protocol/cpp/territory_map.h):
-// while CJ has the player, Skyrim's world map shows the radar's flat picture of Skyrim (radar-map.png) with Grove
-// Street's zones on it, looking straight down, under MapMenu's own markers and cursor. Skyrim's map menu does the rest as
+// while CJ has the player, Skyrim's world map shows the radar's flat picture of Skyrim (radar-map.png) with every gang's
+// zones on it, looking straight down, under MapMenu's own markers and cursor, and says how to take the one under it. Skyrim's map menu does the rest as
 // ever: markers, quest targets, the waypoint, fast travel, zoom, pan, the local map.
 //
 // MapMenu::PostDisplay draws the menu's movie (the markers, the cursor, the bar) over the finished 3D map; the hook draws
@@ -53,7 +53,10 @@ namespace AhShitRim::WorldMap
     {
         bool        hooked = false, open = false;
         bool        picture = false;    // the territory map is what the open map's last frame showed
-        int         zones = 0;          // the zones drawn on it
+        int         zones = 0;          // Grove Street's squares drawn on it
+        int         rivals = 0;         // and the other gangs'
+        std::string title, line;        // what it says about the square under the cursor
+        int         spots = 0;          // and the places marked in it
         int         pictures = 0;       // frames drawn since the map opened
         bool        localMap = false;   // the local map is up
         bool        flat = false;       // the camera (the game's own with the map closed) sees without perspective

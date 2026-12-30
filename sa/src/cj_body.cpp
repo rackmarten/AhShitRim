@@ -2,6 +2,7 @@
 
 #include "aim.h"
 #include "camera.h"
+#include "characters.h"
 #include "cj_gear.h"
 #include "crew_puppets.h"
 #include "get_in.h"
@@ -651,7 +652,6 @@ namespace AhShitRim::CjBody
         const RwMatrix& h = matrices[hand];
         const CVector   axis(h.right.x, h.right.y, h.right.z);
         Turn(hierarchy, parents, matrices, hand, Pos(h), axis, a_target - Pos(h));
-        ShoulderBoneRotation(a_clump);
     }
 
     CVector HipFacing(CPlayerPed* a_ped)
@@ -724,14 +724,16 @@ namespace AhShitRim::CjBody
         a_ped->UpdateRwMatrix();  // the clump's frame where CJ is now (also after the origin moved)
         a_ped->UpdateRwFrame();
         a_ped->UpdateRpHAnim();
-        // CPed::PreRender then sets the breast bones (between clavicle and upper arm) from the posed
-        // upper arms; hidden it never runs, and the shoulders stretched back to wherever those bones
-        // were left.
+        // CPed::PreRender then sets the breast bones from the posed upper arms, for CJ's own model only: its shoulders hang
+        // on them; hidden it never runs, and the shoulders stretched back to wherever those bones were left. On everyone
+        // else they are the chest: turned with the arms, they pressed a dent into the women's.
         // His arm aimed first, so the shoulder follows it.
         if ((hierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES) == 0 && RpHAnimHierarchyGetMatrixArray(hierarchy)) {
             AimArms(a_ped, hierarchy, RpHAnimHierarchyGetMatrixArray(hierarchy));
         }
-        ShoulderBoneRotation(clump);
+        if (CharacterModels::Himself(a_ped)) {
+            ShoulderBoneRotation(clump);
+        }
         const RwMatrix* matrices = RpHAnimHierarchyGetMatrixArray(hierarchy);
         const RwMatrix* skinToBone = RpSkinGetSkinToBoneMatrices(skin);
         const bool      local = (hierarchy->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES) != 0;
